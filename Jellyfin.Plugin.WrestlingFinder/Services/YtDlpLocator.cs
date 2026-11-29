@@ -108,6 +108,25 @@ public class YtDlpLocator
     }
 
     /// <summary>
+    /// Returns yt-dlp's version string (e.g. "2026.11.20"), or empty if unknown.
+    /// </summary>
+    /// <param name="exe">yt-dlp path.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Version.</returns>
+    public static async Task<string> GetVersionAsync(string exe, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (code, output) = await RunAsync(exe, new[] { "--version" }, null, cancellationToken).ConfigureAwait(false);
+            return code == 0 ? output.Trim() : string.Empty;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
     /// Updates yt-dlp at most once a day (YouTube changes often and old versions get blocked).
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>

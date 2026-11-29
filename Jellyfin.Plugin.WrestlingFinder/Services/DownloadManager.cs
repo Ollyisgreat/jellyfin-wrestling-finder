@@ -23,6 +23,7 @@ public class DownloadManager
     private readonly ILogger<DownloadManager> _logger;
     private readonly YtDlpLocator _ytDlp;
     private readonly FfmpegLocator _ffmpeg;
+    private readonly JsRuntimeLocator _js;
     private readonly ILibraryManager _libraryManager;
     private readonly SemaphoreSlim _concurrency = new(2, 2);
 
@@ -32,9 +33,11 @@ public class DownloadManager
     /// <param name="logger">Logger.</param>
     /// <param name="ytDlp">yt-dlp locator.</param>
     /// <param name="ffmpeg">ffmpeg locator.</param>
+    /// <param name="js">JavaScript runtime locator.</param>
     /// <param name="libraryManager">Library manager.</param>
-    public DownloadManager(ILogger<DownloadManager> logger, YtDlpLocator ytDlp, FfmpegLocator ffmpeg, ILibraryManager libraryManager)
+    public DownloadManager(ILogger<DownloadManager> logger, YtDlpLocator ytDlp, FfmpegLocator ffmpeg, JsRuntimeLocator js, ILibraryManager libraryManager)
     {
+        _js = js;
         _logger = logger;
         _ytDlp = ytDlp;
         _ffmpeg = ffmpeg;
@@ -131,6 +134,19 @@ public class DownloadManager
             var ffmpeg = await _ffmpeg.GetAsync(CancellationToken.None).ConfigureAwait(false);
             var h = config.MaxHeight > 0 ? config.MaxHeight : 1080;
             var args = YtDlpLocator.CommonArgs();
+
+            // YouTube needs a JavaScript runtime (Deno) since yt-dlp 2025.11.12; older yt-dlp doesn't know the option.
+            var version = await YtDlpLocator.GetVersionAsync(exe, CancellationToken.None).ConfigureAwait(false);
+            if (string.CompareOrdinal(version, "2025.11.12") >= 0)
+            {
+                job.Message = "Setting up YouTube support (first run downloads Deno)…";
+                args.AddRange(await _js.GetArgsAsync(CancellationToken.None).ConfigureAwait(false));
+            }
+            else if (job.Url.Contains("youtu", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning("yt-dlp {Version} is too old for YouTube; update it", version);
+            }
+
             args.AddRange(new[]
             {
                 "--newline",
@@ -209,6 +225,12 @@ public class DownloadManager
                 job.Status = "Failed";
                 var err = output.Split('\n').LastOrDefault(l => l.Contains("ERROR", StringComparison.Ordinal));
                 job.Message = err ?? $"yt-dlp exited with code {code}";
+                if (output.Contains("Requested format is not available", StringComparison.OrdinalIgnoreCase))
+                {
+                    job.Message = "YouTube didn't offer a downloadable version. Tap Settings → Update yt-dlp, then Retry. "
+                                  + "If it keeps happening, try a different result (this upload may be restricted).";
+                }
+
                 if (IsBotCheck(output))
                 {
                     job.Message = string.IsNullOrWhiteSpace(config.YouTubeCookies)
