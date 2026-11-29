@@ -21,15 +21,28 @@ public class DownloadManager
     private const string ProgressMarker = "[UDL]";
     private const string FileMarker = "[UDL-FILE]";
 
+    private const string DefaultFormat = "bv*+ba/b";
+
     /// <summary>
     /// Formats tried in order when a download fails. Hosts such as ok.ru often refuse the
     /// default DASH streams ("Did not get any data blocks") but serve HLS or progressive files fine.
     /// </summary>
-    private static readonly (string Label, string Format)[] FallbackFormats =
+    private static readonly Attempt[] FallbackFormats =
     {
-        ("HLS stream", "bv*[protocol^=m3u8]+ba/b[protocol^=m3u8]"),
-        ("single progressive file", "b[protocol^=http]/b"),
-        ("any available format", "best")
+        new("HLS stream", "bv*[protocol^=m3u8]+ba/b[protocol^=m3u8]"),
+        new("single progressive file", "b[protocol^=http]/b"),
+        new("any available format", "best")
+    };
+
+    /// <summary>
+    /// Extra YouTube attempts, tried first. YouTube answers 403 when a player client needs a PO token
+    /// (common when signed in with cookies); its TV client doesn't, so it is the usual fix.
+    /// </summary>
+    private static readonly Attempt[] YouTubeFallbacks =
+    {
+        new("YouTube TV client", DefaultFormat, "tv"),
+        new("YouTube TV client without cookies", DefaultFormat, "tv", UseCookies: false),
+        new("YouTube default clients without cookies", DefaultFormat, UseCookies: false)
     };
 
     private static readonly TimeSpan UpdateInterval = TimeSpan.FromHours(12);
@@ -148,19 +161,27 @@ public class DownloadManager
             await UpdateYtDlpIfDueAsync(job, token).ConfigureAwait(false);
 
             var configuredFormat = Plugin.Instance?.Configuration.Format;
-            var exitCode = await RunYtDlpAsync(job, string.IsNullOrWhiteSpace(configuredFormat) ? "bv*+ba/b" : configuredFormat, token).ConfigureAwait(false);
+            var first = new Attempt("default", string.IsNullOrWhiteSpace(configuredFormat) ? DefaultFormat : configuredFormat);
+            var exitCode = await RunYtDlpAsync(job, first, token).ConfigureAwait(false);
 
-            foreach (var (label, format) in FallbackFormats)
+            var fallbacks = IsYouTube(job.Url) ? YouTubeFallbacks.Concat(FallbackFormats) : FallbackFormats;
+            foreach (var attempt in fallbacks)
             {
                 if (exitCode == 0 || token.IsCancellationRequested || IsPermanentFailure(job.Error))
                 {
                     break;
                 }
 
-                job.AppendLog($"--- Download failed, retrying with {label} ---");
+                if (!attempt.UseCookies && string.IsNullOrWhiteSpace(Plugin.Instance?.Configuration.Cookies))
+                {
+                    // Same as an attempt already made, since there are no cookies to leave out.
+                    continue;
+                }
+
+                job.AppendLog($"--- Download failed, retrying with {attempt.Label} ---");
                 job.Error = null;
                 job.Percent = null;
-                exitCode = await RunYtDlpAsync(job, format, token).ConfigureAwait(false);
+                exitCode = await RunYtDlpAsync(job, attempt, token).ConfigureAwait(false);
             }
 
             if (token.IsCancellationRequested)
@@ -249,6 +270,11 @@ public class DownloadManager
             return error + " — YouTube gave yt-dlp no downloadable formats. This usually means Deno (which YouTube now needs) is missing or yt-dlp is out of date: click Settings → Install / update yt-dlp & Deno, then try again.";
         }
 
+        if (IsYouTube(job.Url) && error.Contains("HTTP Error 403", StringComparison.OrdinalIgnoreCase))
+        {
+            return error + " — YouTube refused the video data with every client tried (TV app, with and without cookies). YouTube often blocks servers in data centres such as seedboxes. Click Settings → Install / update yt-dlp & Deno and try again; if it keeps happening, YouTube is blocking this server's IP address.";
+        }
+
         if (error.Contains("Did not get any data blocks", StringComparison.OrdinalIgnoreCase)
             || error.Contains("HTTP Error 403", StringComparison.OrdinalIgnoreCase)
             || error.Contains("country", StringComparison.OrdinalIgnoreCase))
@@ -289,7 +315,18 @@ public class DownloadManager
         }
     }
 
-    private async Task<int> RunYtDlpAsync(DownloadJob job, string format, CancellationToken token)
+    private static bool IsYouTube(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        var host = uri.Host.ToLowerInvariant();
+        return host == "youtu.be" || host == "youtube.com" || host.EndsWith(".youtube.com", StringComparison.Ordinal);
+    }
+
+    private async Task<int> RunYtDlpAsync(DownloadJob job, Attempt attempt, CancellationToken token)
     {
         var config = Plugin.Instance?.Configuration ?? new Configuration.PluginConfiguration();
         var args = new List<string>
@@ -304,7 +341,7 @@ public class DownloadManager
             $"after_move:{FileMarker} %(filepath)s",
             "--no-simulate",
             "-f",
-            format,
+            attempt.Format,
             "-P",
             job.Folder,
             "-o",
@@ -312,7 +349,8 @@ public class DownloadManager
         };
 
         // Many video hosts refuse stream requests that don't look like they came from their own page.
-        if (Uri.TryCreate(job.Url, UriKind.Absolute, out var uri))
+        // YouTube's extractor sets its own headers, and an extra Referer can get its video servers to refuse.
+        if (!IsYouTube(job.Url) && Uri.TryCreate(job.Url, UriKind.Absolute, out var uri))
         {
             args.Add("--referer");
             args.Add(uri.GetLeftPart(UriPartial.Authority) + "/");
@@ -330,7 +368,13 @@ public class DownloadManager
         args.Add("--remote-components");
         args.Add("ejs:github");
 
-        var cookiesFile = _locator.PrepareCookiesFile();
+        if (attempt.PlayerClient is not null)
+        {
+            args.Add("--extractor-args");
+            args.Add("youtube:player_client=" + attempt.PlayerClient);
+        }
+
+        var cookiesFile = attempt.UseCookies ? _locator.PrepareCookiesFile() : null;
         if (cookiesFile is not null)
         {
             args.Add("--cookies");
@@ -358,7 +402,7 @@ public class DownloadManager
         args.Add("--");
         args.Add(job.Url);
 
-        _logger.LogInformation("Starting yt-dlp for {Url} into {Folder} with format {Format}", job.Url, job.Folder, format);
+        _logger.LogInformation("Starting yt-dlp for {Url} into {Folder} ({Attempt})", job.Url, job.Folder, attempt.Label);
         return await RunProcessAsync(job, args, token).ConfigureAwait(false);
     }
 
@@ -461,3 +505,8 @@ public class DownloadManager
         job.AppendLog(line);
     }
 }
+
+/// <summary>
+/// One way of asking yt-dlp for a video: a format selector, optionally a YouTube player client, with or without cookies.
+/// </summary>
+internal sealed record Attempt(string Label, string Format, string? PlayerClient = null, bool UseCookies = true);
