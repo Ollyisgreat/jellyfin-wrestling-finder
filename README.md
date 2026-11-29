@@ -41,8 +41,19 @@ Requires **Jellyfin 12.3 or newer**.
 ## Note
 Only download videos you have the right to. Many full-event uploads on these sites are unofficial.
 
+## URL Downloader (second plugin in this repo)
+
+Paste any video link (YouTube, OK.ru, Dailymotion... anything yt-dlp supports), optionally give it a name, pick a library folder, and it downloads straight into Jellyfin.
+
+- Installs from the same plugin repository above: **Catalog → URL Downloader**.
+- Opens from the Jellyfin side menu (**URL Downloader**). Shows progress, speed, ETA and a log for each download.
+- Downloads yt-dlp and Deno (needed for YouTube) automatically, keeps yt-dlp updated, and retries other formats if a site refuses one.
+- **Age-restricted YouTube videos:** export `cookies.txt` with the "Get cookies.txt LOCALLY" browser extension and paste it into **Settings → Cookies**.
+- **Jellyfin 12.2:** the catalog targets 12.3; download `url-downloader_<version>_jellyfin-12.2.zip` from [Releases](../../releases) and install it manually instead.
+
 ## Build it yourself
 ```
 dotnet publish Jellyfin.Plugin.WrestlingFinder -c Release -o out
+dotnet publish Jellyfin.Plugin.UrlDownloader -c Release -o out-udl
 ```
-Pushing to `main` builds the plugin with GitHub Actions and publishes a release with `manifest.json`.
+Pushing to `main` builds both plugins with GitHub Actions and publishes a release with `manifest.json`.

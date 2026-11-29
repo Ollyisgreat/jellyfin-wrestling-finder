@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>URL Downloader</title>
+</head>
+<body>
+    <div id="UrlDownloaderPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox,emby-textarea">
+        <div data-role="content">
+            <div class="content-primary">
+                <h2 class="sectionTitle">URL Downloader</h2>
+
+                <form id="udlDownloadForm">
+                    <div class="inputContainer">
+                        <input is="emby-input" type="url" id="udlUrl" required label="Video link" placeholder="https://..." />
+                        <div class="fieldDescription">Paste the link to the page or video. Anything yt-dlp supports will work.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="udlName" label="Name (optional)" placeholder="e.g. WWE Raw 2026-10-26" />
+                        <div class="fieldDescription">What to call the file. Leave blank to use the video's own title.</div>
+                    </div>
+                    <div class="selectContainer">
+                        <select is="emby-select" id="udlFolder" required label="Save to library folder"></select>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="udlSubfolder" label="Subfolder (optional)" placeholder="e.g. AEW Dynamite/2026" />
+                        <div class="fieldDescription">Created inside the library folder if it doesn't exist.</div>
+                    </div>
+                    <button is="emby-button" type="submit" class="raised button-submit block"><span>Download</span></button>
+                </form>
+
+                <div class="verticalSection" style="margin-top:2em;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;">
+                        <h3 class="sectionTitle" style="margin:0;">Downloads</h3>
+                        <button is="emby-button" type="button" id="udlClear" class="raised"><span>Clear finished</span></button>
+                    </div>
+                    <div id="udlJobs" style="margin-top:1em;"></div>
+                </div>
+
+                <details style="margin-top:2.5em;">
+                    <summary style="cursor:pointer;font-size:1.2em;">Settings</summary>
+                    <form id="udlSettingsForm" style="margin-top:1em;">
+                        <div style="margin-bottom:1.5em;">
+                            <button is="emby-button" type="button" id="udlInstall" class="raised"><span>Install / update yt-dlp &amp; Deno</span></button>
+                            <div class="fieldDescription" id="udlStatus"></div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="YtDlpPath" label="yt-dlp path (blank = automatic)" />
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="DenoPath" label="Deno path (blank = automatic)" />
+                            <div class="fieldDescription">YouTube needs Deno. Left blank, the plugin finds it or downloads it the first time you download.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="FfmpegPath" label="ffmpeg path (blank = Jellyfin's ffmpeg)" />
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="Format" label="Format selector" />
+                        </div>
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="OutputTemplate" label="Filename template" />
+                            <div class="fieldDescription">yt-dlp output template, e.g. <code>%(title)s.%(ext)s</code></div>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label><input is="emby-checkbox" type="checkbox" id="RemuxToMp4" /><span>Remux to MP4 when possible</span></label>
+                        </div>
+                        <div class="checkboxContainer">
+                            <label><input is="emby-checkbox" type="checkbox" id="ScanLibraryWhenDone" /><span>Scan libraries when a download finishes</span></label>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel" for="Cookies">Cookies (for age-restricted / sign-in videos)</label>
+                            <textarea is="emby-textarea" id="Cookies" rows="4" placeholder="Paste the contents of cookies.txt here" style="font-family:monospace;font-size:.8em;"></textarea>
+                            <div class="fieldDescription">Export with the "Get cookies.txt LOCALLY" browser extension while signed in, then paste the whole file here. Leave blank if you don't need it.</div>
+                        </div>
+                        <div class="inputContainer">
+                            <label class="inputLabel" for="ExtraArguments">Extra yt-dlp arguments (one per line)</label>
+                            <textarea is="emby-textarea" id="ExtraArguments" rows="3"></textarea>
+                        </div>
+                        <button is="emby-button" type="submit" class="raised button-submit block"><span>Save settings</span></button>
+                    </form>
+                </details>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '8f3c2a71-5b4e-4d1a-9c6e-2f7a1b9d3e55';
+                var textFields = ['YtDlpPath', 'DenoPath', 'FfmpegPath', 'Format', 'OutputTemplate', 'ExtraArguments', 'Cookies'];
+                var boolFields = ['RemuxToMp4', 'ScanLibraryWhenDone'];
+                var page = document.querySelector('#UrlDownloaderPage');
+                var timer = null;
+
+                function api(method, path, body) {
+                    return ApiClient.ajax({
+                        type: method,
+                        url: ApiClient.getUrl('UrlDownloader/' + path),
+                        data: body ? JSON.stringify(body) : undefined,
+                        contentType: 'application/json',
+                        dataType: method === 'DELETE' || path === 'Jobs/ClearFinished' ? undefined : 'json'
+                    });
+                }
+
+                function esc(s) {
+                    var d = document.createElement('div');
+                    d.textContent = s == null ? '' : String(s);
+                    return d.innerHTML;
+                }
+
+                function errorText(err, fallback) {
+                    if (err && typeof err.text === 'function') {
+                        return err.text().then(function (t) { return t || fallback; }, function () { return fallback; });
+                    }
+                    return Promise.resolve(fallback);
+                }
+
+                function loadLibraries() {
+                    var select = page.querySelector('#udlFolder');
+                    api('GET', 'Libraries').then(function (libs) {
+                        var last = localStorage.getItem('udl-last-folder');
+                        select.innerHTML = '';
+                        libs.forEach(function (lib) {
+                            lib.Locations.forEach(function (loc) {
+                                var opt = document.createElement('option');
+                                opt.value = JSON.stringify({ library: lib.Name, location: loc });
+                                opt.textContent = lib.Name + '  —  ' + loc;
+                                if (opt.value === last) opt.selected = true;
+                                select.appendChild(opt);
+                            });
+                        });
+                    });
+                }
+
+                function renderJobs(jobs) {
+                    var html = jobs.map(function (j) {
+                        var pct = j.Percent == null ? 0 : j.Percent;
+                        var active = j.Status === 'Queued' || j.Status === 'Downloading';
+                        var colour = j.Status === 'Failed' ? '#c0392b' : j.Status === 'Completed' ? '#27ae60' : '#00a4dc';
+                        var detail = j.Status === 'Downloading'
+                            ? pct.toFixed(1) + '%' + (j.Speed ? ' · ' + esc(j.Speed) : '') + (j.Eta ? ' · ETA ' + esc(j.Eta) : '')
+                            : esc(j.Status);
+                        return '<div class="paperList" style="padding:1em;margin-bottom:1em;">'
+                            + '<div style="display:flex;justify-content:space-between;gap:1em;">'
+                            + '<div style="overflow-wrap:anywhere;"><b>' + esc(j.FileName || j.Url) + '</b>' + (j.FileName ? '<br><small>' + esc(j.Url) + '</small>' : '') + '<br><small>→ ' + esc(j.Folder) + '</small></div>'
+                            + (active ? '<button is="emby-button" class="raised udlCancel" data-id="' + j.Id + '" style="flex-shrink:0;"><span>Cancel</span></button>' : '')
+                            + '</div>'
+                            + '<div style="height:6px;background:rgba(128,128,128,.3);border-radius:3px;margin:.7em 0;">'
+                            + '<div style="height:100%;width:' + pct + '%;background:' + colour + ';border-radius:3px;"></div></div>'
+                            + '<div>' + detail + '</div>'
+                            + (j.Error ? '<div style="color:#e74c3c;margin-top:.5em;">' + esc(j.Error) + '</div>' : '')
+                            + (j.Files && j.Files.length ? '<div style="margin-top:.5em;"><small>' + j.Files.map(esc).join('<br>') + '</small></div>' : '')
+                            + '<details style="margin-top:.5em;"><summary style="cursor:pointer;"><small>Log</small></summary>'
+                            + '<pre style="white-space:pre-wrap;font-size:.8em;max-height:15em;overflow:auto;">' + esc((j.Log || []).join('\n')) + '</pre></details>'
+                            + '</div>';
+                    }).join('');
+                    page.querySelector('#udlJobs').innerHTML = html || '<p>No downloads yet.</p>';
+                }
+
+                function poll() {
+                    api('GET', 'Jobs').then(renderJobs).catch(function () { });
+                }
+
+                function loadSettings() {
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        textFields.forEach(function (f) { page.querySelector('#' + f).value = config[f] || ''; });
+                        boolFields.forEach(function (f) { page.querySelector('#' + f).checked = !!config[f]; });
+                    });
+                    api('GET', 'Status').then(function (s) {
+                        page.querySelector('#udlStatus').textContent = 'Using yt-dlp: ' + s.YtDlp
+                            + '  ·  Deno: ' + (s.Deno || 'not installed yet (downloaded automatically when needed)')
+                            + (s.Ffmpeg ? '  ·  ffmpeg: ' + s.Ffmpeg : '');
+                    });
+                }
+
+                page.querySelector('#udlDownloadForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var choice = page.querySelector('#udlFolder').value;
+                    if (!choice) {
+                        Dashboard.alert('Create a media library first.');
+                        return false;
+                    }
+                    localStorage.setItem('udl-last-folder', choice);
+                    var target = JSON.parse(choice);
+                    Dashboard.showLoadingMsg();
+                    api('POST', 'Jobs', {
+                        Url: page.querySelector('#udlUrl').value,
+                        Library: target.library,
+                        Location: target.location,
+                        Subfolder: page.querySelector('#udlSubfolder').value,
+                        FileName: page.querySelector('#udlName').value
+                    }).then(function () {
+                        page.querySelector('#udlUrl').value = '';
+                        page.querySelector('#udlName').value = '';
+                        poll();
+                    }, function (err) {
+                        errorText(err, 'Could not start the download.').then(Dashboard.alert);
+                    }).finally(Dashboard.hideLoadingMsg);
+                    return false;
+                });
+
+                page.querySelector('#udlJobs').addEventListener('click', function (e) {
+                    var btn = e.target.closest('.udlCancel');
+                    if (btn) api('DELETE', 'Jobs/' + btn.getAttribute('data-id')).then(poll);
+                });
+
+                page.querySelector('#udlClear').addEventListener('click', function () {
+                    api('POST', 'Jobs/ClearFinished').then(poll);
+                });
+
+                page.querySelector('#udlInstall').addEventListener('click', function () {
+                    Dashboard.showLoadingMsg();
+                    api('POST', 'InstallYtDlp').then(function () {
+                        Dashboard.alert('yt-dlp and Deno are installed and up to date.');
+                        loadSettings();
+                    }, function (err) {
+                        errorText(err, 'Install failed.').then(Dashboard.alert);
+                    }).finally(Dashboard.hideLoadingMsg);
+                });
+
+                page.querySelector('#udlSettingsForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        textFields.forEach(function (f) { config[f] = page.querySelector('#' + f).value; });
+                        boolFields.forEach(function (f) { config[f] = page.querySelector('#' + f).checked; });
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                            loadSettings();
+                        });
+                    });
+                    return false;
+                });
+
+                page.addEventListener('pageshow', function () {
+                    loadLibraries();
+                    loadSettings();
+                    poll();
+                    clearInterval(timer);
+                    timer = setInterval(poll, 2000);
+                });
+
+                page.addEventListener('pagehide', function () {
+                    clearInterval(timer);
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
