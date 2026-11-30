@@ -52,7 +52,8 @@
                             <div class="fieldDescription">YouTube needs Deno. Left blank, the plugin finds it or downloads it the first time you download.</div>
                         </div>
                         <div class="inputContainer">
-                            <input is="emby-input" type="text" id="FfmpegPath" label="ffmpeg path (blank = Jellyfin's ffmpeg)" />
+                            <input is="emby-input" type="text" id="FfmpegPath" label="ffmpeg path (blank = automatic)" />
+                            <div class="fieldDescription">Needed to join video and audio. Left blank, the plugin finds one or downloads it the first time you download.</div>
                         </div>
                         <div class="inputContainer">
                             <input is="emby-input" type="text" id="Format" label="Format selector" />
@@ -167,7 +168,7 @@
                     api('GET', 'Status').then(function (s) {
                         page.querySelector('#udlStatus').textContent = 'Using yt-dlp: ' + s.YtDlp
                             + '  ·  Deno: ' + (s.Deno || 'not installed yet (downloaded automatically when needed)')
-                            + (s.Ffmpeg ? '  ·  ffmpeg: ' + s.Ffmpeg : '');
+                            + '  ·  ffmpeg: ' + (s.Ffmpeg || 'found automatically when you download');
                     });
                 }
 

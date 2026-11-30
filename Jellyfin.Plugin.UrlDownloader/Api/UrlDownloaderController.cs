@@ -107,7 +107,7 @@ public class UrlDownloaderController : ControllerBase
     public ActionResult<object> GetStatus() => Ok(new
     {
         YtDlp = _locator.ResolveYtDlp(),
-        Ffmpeg = _locator.ResolveFfmpeg(),
+        Ffmpeg = _locator.KnownFfmpeg,
         Deno = _locator.FindDeno()
     });
 

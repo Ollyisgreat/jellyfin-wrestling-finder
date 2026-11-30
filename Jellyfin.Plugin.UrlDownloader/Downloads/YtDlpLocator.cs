@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -19,12 +21,16 @@ public class YtDlpLocator
 {
     private const string YtDlpReleaseBase = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
     private const string DenoReleaseBase = "https://github.com/denoland/deno/releases/latest/download/";
+    private const string FfmpegReleaseBase = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/";
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IMediaEncoder _mediaEncoder;
     private readonly ILogger<YtDlpLocator> _logger;
     private readonly string _toolsDir;
     private readonly SemaphoreSlim _denoLock = new(1, 1);
+    private readonly SemaphoreSlim _ffmpegLock = new(1, 1);
+    private string? _ffmpeg;
+    private bool _ffmpegDownloadFailed;
     private string? _writtenCookies;
     private bool _denoDownloadFailed;
 
@@ -122,17 +128,231 @@ public class YtDlpLocator
         }
     }
 
-    public string? ResolveFfmpeg()
+    /// <summary>
+    /// Gets the ffmpeg found by the last <see cref="GetFfmpegAsync"/>, or the configured one, without searching.
+    /// </summary>
+    public string? KnownFfmpeg
+    {
+        get
+        {
+            var configured = Plugin.Instance?.Configuration.FfmpegPath;
+            return string.IsNullOrWhiteSpace(configured) ? _ffmpeg : configured.Trim();
+        }
+    }
+
+    /// <summary>
+    /// Returns an ffmpeg that actually runs (yt-dlp needs it to join video and audio), downloading
+    /// yt-dlp's own ffmpeg build into the plugin's folder if none is found. Returns null if none is available.
+    /// </summary>
+    public async Task<string?> GetFfmpegAsync(CancellationToken cancellationToken)
     {
         var configured = Plugin.Instance?.Configuration.FfmpegPath;
         if (!string.IsNullOrWhiteSpace(configured))
         {
-            return configured;
+            return configured.Trim();
         }
 
-        // Jellyfin's own ffmpeg (jellyfin-ffmpeg) works fine for yt-dlp's merging/remuxing.
-        var encoder = _mediaEncoder.EncoderPath;
-        return string.IsNullOrWhiteSpace(encoder) ? null : encoder;
+        if (_ffmpeg is not null && File.Exists(_ffmpeg))
+        {
+            return _ffmpeg;
+        }
+
+        await _ffmpegLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (var candidate in FfmpegCandidates())
+            {
+                if (await RunsAsync(candidate, "-version", cancellationToken).ConfigureAwait(false))
+                {
+                    _logger.LogInformation("Using ffmpeg at {Path}", candidate);
+                    return _ffmpeg = candidate;
+                }
+            }
+
+            if (_ffmpegDownloadFailed)
+            {
+                return null;
+            }
+
+            try
+            {
+                var downloaded = await InstallFfmpegAsync(cancellationToken).ConfigureAwait(false);
+                if (await RunsAsync(downloaded, "-version", cancellationToken).ConfigureAwait(false))
+                {
+                    return _ffmpeg = downloaded;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or System.ComponentModel.Win32Exception)
+            {
+                _logger.LogWarning(ex, "Could not download ffmpeg");
+            }
+
+            _ffmpegDownloadFailed = true;
+            return null;
+        }
+        finally
+        {
+            _ffmpegLock.Release();
+        }
+    }
+
+    private IEnumerable<string> FfmpegCandidates()
+    {
+        var exe = IsWindows ? "ffmpeg.exe" : "ffmpeg";
+        string? encoder = null;
+        try
+        {
+            encoder = _mediaEncoder.EncoderPath;
+        }
+        catch (InvalidOperationException)
+        {
+            // Jellyfin hasn't located its encoder yet.
+        }
+
+        if (!string.IsNullOrWhiteSpace(encoder))
+        {
+            yield return encoder;
+        }
+
+        yield return Path.Combine(_toolsDir, "ffmpeg", exe);   // our own download
+        yield return Path.Combine(AppContext.BaseDirectory, exe); // next to Jellyfin (Windows, some seedboxes)
+        yield return "/usr/lib/jellyfin-ffmpeg/ffmpeg";        // Debian/Ubuntu, official Docker image
+        yield return "/usr/share/jellyfin-ffmpeg/ffmpeg";
+        yield return "/usr/lib/jellyfin-ffmpeg/bin/ffmpeg";
+        yield return "/opt/jellyfin-ffmpeg/ffmpeg";
+        yield return "/usr/local/bin/ffmpeg";
+        yield return "/usr/bin/ffmpeg";
+        yield return "/opt/homebrew/bin/ffmpeg";
+        yield return "/Applications/Jellyfin.app/Contents/MacOS/ffmpeg";
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(home))
+        {
+            yield return Path.Combine(home, "bin", exe);
+            yield return Path.Combine(home, ".local", "bin", exe);
+        }
+
+        yield return exe; // on PATH
+    }
+
+    /// <summary>
+    /// Downloads yt-dlp's static ffmpeg build (includes ffprobe) into the plugin's folder.
+    /// </summary>
+    private async Task<string> InstallFfmpegAsync(CancellationToken cancellationToken)
+    {
+        var arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
+        string asset;
+        if (IsWindows)
+        {
+            asset = arm ? "ffmpeg-master-latest-winarm64-gpl.zip" : "ffmpeg-master-latest-win64-gpl.zip";
+        }
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        {
+            asset = arm ? "ffmpeg-master-latest-linuxarm64-gpl.tar.xz" : "ffmpeg-master-latest-linux64-gpl.tar.xz";
+        }
+        else
+        {
+            throw new IOException("No prebuilt ffmpeg download for this system; set the ffmpeg path in Settings.");
+        }
+
+        var target = Path.Combine(_toolsDir, "ffmpeg");
+        var tmp = target + ".tmp";
+        if (Directory.Exists(tmp))
+        {
+            Directory.Delete(tmp, true);
+        }
+
+        var extracted = Path.Combine(tmp, "x");
+        Directory.CreateDirectory(extracted);
+        var archive = Path.Combine(tmp, asset);
+        await DownloadAsync(FfmpegReleaseBase + asset, archive, cancellationToken).ConfigureAwait(false);
+
+        if (asset.EndsWith(".zip", StringComparison.Ordinal))
+        {
+            ZipFile.ExtractToDirectory(archive, extracted);
+        }
+        else if (!await RunsAsync("tar", new[] { "-xJf", archive, "-C", extracted }, cancellationToken).ConfigureAwait(false))
+        {
+            throw new IOException("Could not extract the ffmpeg download (is 'tar' with xz support installed?).");
+        }
+
+        // The archive holds <name>/bin/ffmpeg and ffprobe; keep just that bin folder.
+        var exe = IsWindows ? "ffmpeg.exe" : "ffmpeg";
+        var ffmpeg = Directory.EnumerateFiles(extracted, exe, SearchOption.AllDirectories).FirstOrDefault()
+            ?? throw new IOException("The ffmpeg download did not contain ffmpeg.");
+
+        if (Directory.Exists(target))
+        {
+            Directory.Delete(target, true);
+        }
+
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(ffmpeg)!))
+        {
+            var dest = Path.Combine(target, Path.GetFileName(file));
+            File.Copy(file, dest, true);
+            MakeExecutable(dest);
+        }
+
+        Directory.Delete(tmp, true);
+        return Path.Combine(target, exe);
+    }
+
+    private static Task<bool> RunsAsync(string exe, string arg, CancellationToken cancellationToken)
+        => RunsAsync(exe, new[] { arg }, cancellationToken);
+
+    /// <summary>
+    /// Runs a program and reports whether it exited successfully (false if it doesn't exist or can't start).
+    /// </summary>
+    private static async Task<bool> RunsAsync(string exe, IEnumerable<string> args, CancellationToken cancellationToken)
+    {
+        if (exe.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal) && !File.Exists(exe))
+        {
+            return false;
+        }
+
+        var psi = new ProcessStartInfo(exe)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (var arg in args)
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        try
+        {
+            using var process = Process.Start(psi);
+            if (process is null)
+            {
+                return false;
+            }
+
+            // Drain output so a chatty program can't block on a full pipe.
+            var drainOut = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var drainErr = process.StandardError.ReadToEndAsync(cancellationToken);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromMinutes(5));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                await Task.WhenAll(drainOut, drainErr).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                process.Kill(entireProcessTree: true);
+                return false;
+            }
+
+            return process.ExitCode == 0;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

@@ -275,6 +275,12 @@ public class DownloadManager
             return error + " — YouTube refused the video data with every client tried (TV app, with and without cookies). YouTube often blocks servers in data centres such as seedboxes. Click Settings → Install / update yt-dlp & Deno and try again; if it keeps happening, YouTube is blocking this server's IP address.";
         }
 
+        if (error.Contains("ffmpeg not found", StringComparison.OrdinalIgnoreCase)
+            || error.Contains("ffprobe and ffmpeg not found", StringComparison.OrdinalIgnoreCase))
+        {
+            return error + " — the plugin couldn't find or download ffmpeg. Set Settings → ffmpeg path to your ffmpeg (find it with: which ffmpeg), save, and try again.";
+        }
+
         if (error.Contains("Did not get any data blocks", StringComparison.OrdinalIgnoreCase)
             || error.Contains("HTTP Error 403", StringComparison.OrdinalIgnoreCase)
             || error.Contains("country", StringComparison.OrdinalIgnoreCase))
@@ -387,7 +393,7 @@ public class DownloadManager
             args.Add("mp4/mkv");
         }
 
-        var ffmpeg = _locator.ResolveFfmpeg();
+        var ffmpeg = await _locator.GetFfmpegAsync(token).ConfigureAwait(false);
         if (!string.IsNullOrEmpty(ffmpeg))
         {
             args.Add("--ffmpeg-location");
