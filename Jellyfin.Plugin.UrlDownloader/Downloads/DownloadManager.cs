@@ -164,7 +164,14 @@ public class DownloadManager
             var first = new Attempt("default", string.IsNullOrWhiteSpace(configuredFormat) ? DefaultFormat : configuredFormat);
             var exitCode = await RunYtDlpAsync(job, first, token).ConfigureAwait(false);
 
-            var fallbacks = IsYouTube(job.Url) ? YouTubeFallbacks.Concat(FallbackFormats) : FallbackFormats;
+            IEnumerable<Attempt> fallbacks = IsYouTube(job.Url) ? YouTubeFallbacks.Concat(FallbackFormats) : FallbackFormats;
+            if (IsBotChallenge(job.Error))
+            {
+                // Sites behind Cloudflare turn away clients that don't look like a real browser.
+                fallbacks = new[] { new Attempt("browser impersonation", first.Format, Impersonate: true) }
+                    .Concat(fallbacks.Select(a => a with { Impersonate = true }));
+            }
+
             foreach (var attempt in fallbacks)
             {
                 if (exitCode == 0 || token.IsCancellationRequested || IsPermanentFailure(job.Error))
@@ -241,6 +248,13 @@ public class DownloadManager
             || IsSignInRequired(error);
     }
 
+    private static bool IsBotChallenge(string? error)
+    {
+        return error is not null
+            && (error.Contains("Cloudflare", StringComparison.OrdinalIgnoreCase)
+                || error.Contains("generic:impersonate", StringComparison.Ordinal));
+    }
+
     private static bool IsSignInRequired(string error)
     {
         return error.Contains("Sign in to confirm", StringComparison.OrdinalIgnoreCase)
@@ -273,6 +287,11 @@ public class DownloadManager
         if (IsYouTube(job.Url) && error.Contains("HTTP Error 403", StringComparison.OrdinalIgnoreCase))
         {
             return error + " — YouTube refused the video data with every client tried (TV app, with and without cookies). YouTube often blocks servers in data centres such as seedboxes. Click Settings → Install / update yt-dlp & Deno and try again; if it keeps happening, YouTube is blocking this server's IP address.";
+        }
+
+        if (IsBotChallenge(error))
+        {
+            return error + " — the plugin already retried pretending to be a real browser, and the site's Cloudflare protection still refused this server. If the log mentions \"impersonate target\" or curl_cffi, clear Settings → yt-dlp path and click Install / update yt-dlp & Deno so the plugin uses the official yt-dlp build, which includes browser impersonation. Otherwise this site blocks servers like yours, or the link is a download page yt-dlp can't read.";
         }
 
         if (error.Contains("ffmpeg not found", StringComparison.OrdinalIgnoreCase)
@@ -373,6 +392,12 @@ public class DownloadManager
         // Lets yt-dlp fetch its challenge-solver script if this yt-dlp build doesn't include it.
         args.Add("--remote-components");
         args.Add("ejs:github");
+
+        if (attempt.Impersonate)
+        {
+            args.Add("--extractor-args");
+            args.Add("generic:impersonate");
+        }
 
         if (attempt.PlayerClient is not null)
         {
@@ -515,4 +540,4 @@ public class DownloadManager
 /// <summary>
 /// One way of asking yt-dlp for a video: a format selector, optionally a YouTube player client, with or without cookies.
 /// </summary>
-internal sealed record Attempt(string Label, string Format, string? PlayerClient = null, bool UseCookies = true);
+internal sealed record Attempt(string Label, string Format, string? PlayerClient = null, bool UseCookies = true, bool Impersonate = false);
