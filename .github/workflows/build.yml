@@ -16,6 +16,9 @@ jobs:
       VERSION: 1.0.${{ github.run_number }}.0
       PLUGIN_GUID: 7c1d2a4e-5b3f-4e8a-9d61-2f0b8c4a9e17
       UDL_GUID: 8f3c2a71-5b4e-4d1a-9c6e-2f7a1b9d3e55
+      QE_GUID: e9be6bb1-1ede-47e0-bc81-ec585bf4f4bd
+      # Quick Editor is built against 12.2 and offered to both 12.2 and 12.3 servers.
+      QE_TARGET_ABI: 12.2.0.0
       TARGET_ABI: 12.3.0.0
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +38,9 @@ jobs:
           # Extra build of URL Downloader for Jellyfin 12.2 servers (manual install only).
           dotnet publish Jellyfin.Plugin.UrlDownloader/Jellyfin.Plugin.UrlDownloader.csproj \
             -c Release -o out-udl-122 -p:JellyfinVersion=12.2.0 \
+            -p:Version=$VERSION -p:AssemblyVersion=$VERSION -p:FileVersion=$VERSION
+          dotnet publish Jellyfin.Plugin.QuickEditor/Jellyfin.Plugin.QuickEditor.csproj \
+            -c Release -o out-qe \
             -p:Version=$VERSION -p:AssemblyVersion=$VERSION -p:FileVersion=$VERSION
 
       - name: Package
@@ -65,7 +71,7 @@ jobs:
             (cd pkg && zip -r "../$3" .)
           }
 
-          # manifest_entry <zip name> <guid> <name> <overview> <description>
+          # manifest_entry <zip name> <guid> <name> <overview> <description> [targetAbi]
           manifest_entry() {
             cat <<EOF
             {
@@ -79,7 +85,7 @@ jobs:
                 {
                   "version": "$VERSION",
                   "changelog": "Build ${{ github.run_number }}",
-                  "targetAbi": "$TARGET_ABI",
+                  "targetAbi": "${6:-$TARGET_ABI}",
                   "sourceUrl": "$RELEASE_URL/$1",
                   "checksum": "$(md5sum "$1" | cut -d' ' -f1)",
                   "timestamp": "$NOW"
@@ -102,11 +108,19 @@ jobs:
           package out-udl Jellyfin.Plugin.UrlDownloader.dll "$UDL_ZIP" "$UDL_GUID" "$UDL_NAME" "$UDL_OVERVIEW" "$UDL_DESC" "$TARGET_ABI"
           package out-udl-122 Jellyfin.Plugin.UrlDownloader.dll "url-downloader_${VERSION}_jellyfin-12.2.zip" "$UDL_GUID" "$UDL_NAME" "$UDL_OVERVIEW" "$UDL_DESC" "12.2.0.0"
 
+          QE_ZIP="quick-editor_$VERSION.zip"
+          QE_NAME="Quick Editor"
+          QE_OVERVIEW="Edit show and movie metadata and images on one page"
+          QE_DESC="Load a show, paste in posters, backdrops and logos, and paste or type metadata for the show, its seasons and episodes, all from one page."
+          package out-qe Jellyfin.Plugin.QuickEditor.dll "$QE_ZIP" "$QE_GUID" "$QE_NAME" "$QE_OVERVIEW" "$QE_DESC" "$QE_TARGET_ABI"
+
           {
             echo "["
             manifest_entry "$WF_ZIP" "$PLUGIN_GUID" "$WF_NAME" "$WF_OVERVIEW" "$WF_DESC"
             echo ","
             manifest_entry "$UDL_ZIP" "$UDL_GUID" "$UDL_NAME" "$UDL_OVERVIEW" "$UDL_DESC"
+            echo ","
+            manifest_entry "$QE_ZIP" "$QE_GUID" "$QE_NAME" "$QE_OVERVIEW" "$QE_DESC" "$QE_TARGET_ABI"
             echo "]"
           } > manifest.json
           python3 -m json.tool manifest.json > /dev/null
@@ -116,7 +130,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" \
-            "wrestling-finder_$VERSION.zip" "url-downloader_$VERSION.zip" "url-downloader_${VERSION}_jellyfin-12.2.zip" manifest.json \
+            "wrestling-finder_$VERSION.zip" "url-downloader_$VERSION.zip" "url-downloader_${VERSION}_jellyfin-12.2.zip" "quick-editor_$VERSION.zip" manifest.json \
             --title "Plugins $VERSION" \
             --notes "Add this repository in Jellyfin (Dashboard → Plugins → Repositories): https://github.com/${{ github.repository }}/releases/latest/download/manifest.json" \
             --latest

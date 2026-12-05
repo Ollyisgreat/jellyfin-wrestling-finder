@@ -51,9 +51,21 @@ Paste any video link (YouTube, OK.ru, Dailymotion... anything yt-dlp supports), 
 - **Age-restricted YouTube videos:** export `cookies.txt` with the "Get cookies.txt LOCALLY" browser extension and paste it into **Settings → Cookies**.
 - **Jellyfin 12.2:** the catalog targets 12.3; download `url-downloader_<version>_jellyfin-12.2.zip` from [Releases](../../releases) and install it manually instead.
 
+## Quick Editor (third plugin in this repo)
+
+One page to edit a show's or movie's metadata and images, including every season and episode.
+
+- Installs from the same plugin repository above: **Catalog → Quick Editor**. Works on **Jellyfin 12.2 and 12.3**.
+- Opens from **Dashboard → Quick Editor** (under Plugins in the left sidebar), or full screen at `https://your-server/QuickEditor`. It uses your Jellyfin login, so sign in as an administrator.
+- **Images:** click a box (poster, backdrop, logo, thumb, banner, clear art, season poster, episode still), then Ctrl+V an image or image URL, or drag one onto it. Images save immediately.
+- **Metadata:** type into the fields, or use **Paste metadata** to fill them from JSON (TMDB/OMDb style) or `Key: value` lines.
+- **Episodes:** open a season → **Bulk paste episodes** → paste a Wikipedia episode table, spreadsheet rows, `1. Title` lines or TMDB JSON → Preview → Apply.
+- Changed fields turn yellow; **Save all** (or Ctrl+S) saves them. Tick **Lock metadata** so Jellyfin's refreshes don't overwrite your edits.
+
 ## Build it yourself
 ```
 dotnet publish Jellyfin.Plugin.WrestlingFinder -c Release -o out
 dotnet publish Jellyfin.Plugin.UrlDownloader -c Release -o out-udl
+dotnet publish Jellyfin.Plugin.QuickEditor -c Release -o out-qe
 ```
-Pushing to `main` builds both plugins with GitHub Actions and publishes a release with `manifest.json`.
+Pushing to `main` builds all three plugins with GitHub Actions and publishes a release with `manifest.json`.

@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jellyfin Quick Editor</title>
+<style>
+:root {
+  --bg: #101318; --panel: #181c23; --panel2: #1f242d; --line: #2b313c;
+  --text: #e6e9ef; --muted: #8b93a3; --accent: #00a4dc; --accent2: #aa5cc3;
+  --ok: #3fb950; --warn: #d29922; --bad: #f85149; --radius: 10px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+a { color: var(--accent); }
+button, input, select, textarea { font: inherit; color: inherit; }
+input, select, textarea {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+textarea { resize: vertical; min-height: 70px; }
+button {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; white-space: nowrap;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:disabled { opacity: .4; cursor: default; }
+button.small { padding: 3px 8px; font-size: 12px; }
+.muted { color: var(--muted); }
+
+/* layout */
+#app { display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto 1fr; height: 100vh; }
+header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 16px; margin: 0; background: linear-gradient(90deg, var(--accent2), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+header .spacer { flex: 1; }
+#dirtyCount { color: var(--warn); font-weight: 600; }
+aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+aside .tools { padding: 10px; display: flex; gap: 6px; border-bottom: 1px solid var(--line); }
+aside .tools select { width: 95px; flex: none; }
+#list { overflow-y: auto; flex: 1; }
+.li { display: flex; gap: 10px; align-items: center; padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #1c2129; }
+.li:hover { background: var(--panel2); }
+.li.sel { background: #12303d; }
+.li img, .li .noimg { width: 34px; height: 51px; object-fit: cover; border-radius: 4px; background: var(--panel2); flex: none; }
+.li .t { font-weight: 500; }
+main { overflow-y: auto; padding: 18px 22px 80px; min-height: 0; }
+
+/* cards */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+.card-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.card-h h2, .card-h h3 { margin: 0; flex: 1; min-width: 200px; }
+.card-h h2 { font-size: 20px; }
+.card-h h3 { font-size: 15px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 12px; }
+.fld label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 3px; }
+.fld.wide { grid-column: 1 / -1; }
+.fld.dirty input, .fld.dirty textarea, .fld.dirty select { border-color: var(--warn); }
+.check { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--muted); }
+.check input { width: auto; }
+
+/* image slots */
+.imgs { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 14px; }
+.slotwrap { display: flex; flex-direction: column; gap: 4px; }
+.slotwrap .cap { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+.slot {
+  position: relative; border: 2px dashed var(--line); border-radius: 8px; background: var(--panel2) center/cover no-repeat;
+  display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; overflow: hidden;
+  color: var(--muted); font-size: 11px; padding: 4px;
+}
+.slot.has { border-style: solid; }
+.slot.logo.has, .slot.transparent.has { background-color: transparent; background-image: repeating-conic-gradient(#2a2f38 0 25%, #20242c 0 50%); background-size: 16px 16px; }
+.slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.slot.logo img, .slot.disc img { object-fit: contain; }
+.slot:hover { border-color: #4b5568; }
+.slot.active { border-color: var(--accent); box-shadow: 0 0 0 3px #00a4dc40; }
+.slot.drag { border-color: var(--accent2); box-shadow: 0 0 0 3px #aa5cc340; }
+.slot.busy::after { content: "Uploading…"; position: absolute; inset: 0; background: #000a; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.slot .acts { position: absolute; top: 4px; right: 4px; display: none; gap: 3px; z-index: 2; }
+.slot:hover .acts, .slot.active .acts { display: flex; }
+.slot .acts button { padding: 1px 6px; font-size: 12px; background: #000c; border-color: #0000; }
+.slot .acts button:hover { border-color: var(--accent); }
+.slot .dims { position: absolute; bottom: 3px; left: 4px; font-size: 10px; background: #000a; color: #ddd; padding: 0 4px; border-radius: 3px; z-index: 2; }
+.r-poster { width: 120px; aspect-ratio: 2/3; }
+.r-wide { width: 213px; aspect-ratio: 16/9; }
+.r-logo { width: 213px; aspect-ratio: 8/3; }
+.r-banner { width: 300px; aspect-ratio: 1000/185; }
+.r-disc { width: 120px; aspect-ratio: 1; }
+.r-ep { width: 178px; aspect-ratio: 16/9; }
+.r-season { width: 90px; aspect-ratio: 2/3; }
+
+/* seasons / episodes */
+details.season { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; }
+details.season > summary { cursor: pointer; padding: 10px 14px; display: flex; gap: 12px; align-items: center; list-style: none; }
+details.season > summary::-webkit-details-marker { display: none; }
+details.season > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+details.season[open] > summary::before { transform: rotate(90deg); }
+details.season > summary img { width: 36px; height: 54px; object-fit: cover; border-radius: 4px; background: var(--panel2); }
+details.season .body { padding: 4px 14px 14px; }
+.season-top { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.season-top .grid { flex: 1; min-width: 260px; }
+.ep { display: grid; grid-template-columns: auto 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.ep .grid { grid-template-columns: 70px 1fr 150px; }
+.ep .grid .fld.wide textarea { min-height: 54px; }
+details.tool { margin: 10px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
+details.tool > summary { cursor: pointer; padding: 7px 10px; color: var(--accent); }
+details.tool .in { padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+details.tool textarea { min-height: 120px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; background: var(--bg); }
+table.preview { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.preview td, table.preview th { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+table.preview .nomatch { color: var(--bad); }
+
+/* connect */
+#connect { max-width: 440px; margin: 60px auto; }
+#connect .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+#connect .tabs button.on { border-color: var(--accent); color: var(--accent); }
+#connect .fld { margin-bottom: 10px; }
+.hint { font-size: 12px; color: var(--muted); }
+.help { color: var(--muted); font-size: 13px; }
+.help kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+
+#toasts { position: fixed; bottom: 16px; right: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 99; max-width: 420px; }
+.toast { background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid var(--accent); padding: 8px 12px; border-radius: 6px; box-shadow: 0 6px 20px #0008; word-break: break-word; }
+.toast.ok { border-left-color: var(--ok); } .toast.bad { border-left-color: var(--bad); }
+.empty { text-align: center; margin-top: 15vh; }
+
+@media (max-width: 800px) {
+  #app { grid-template-columns: 1fr; grid-template-rows: auto 220px 1fr; }
+  aside { border-right: none; border-bottom: 1px solid var(--line); }
+  main { padding: 12px 12px 80px; }
+  .ep { grid-template-columns: 1fr; }
+  .ep .grid { grid-template-columns: 60px 1fr; }
+  .r-banner { width: 100%; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Jellyfin Quick Editor</h1>
+    <span class="muted" id="who"></span>
+    <span class="spacer"></span>
+    <span id="dirtyCount"></span>
+    <button class="primary" id="saveAll" disabled>Save all</button>
+    <button id="logout" hidden>Disconnect</button>
+  </header>
+  <aside>
+    <div class="tools">
+      <select id="kind"><option value="Series">Shows</option><option value="Movie">Movies</option></select>
+      <input id="search" placeholder="Search…" autocomplete="off">
+    </div>
+    <div id="list"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div id="toasts"></div>
+<input type="file" id="filePick" accept="image/*" hidden>
+
+<script>
+'use strict';
+/* ---------- state ---------- */
+const LS = {
+  get(k) { try { return localStorage.getItem('jqe.' + k); } catch { return null; } },
+  set(k, v) { try { v == null ? localStorage.removeItem('jqe.' + k) : localStorage.setItem('jqe.' + k, v); } catch {} },
+};
+const S = {
+  server: LS.get('server') || '',
+  token: LS.get('token') || '',
+  userId: LS.get('userId') || '',
+  userName: LS.get('userName') || '',
+  deviceId: LS.get('deviceId') || (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)),
+};
+LS.set('deviceId', S.deviceId);
+const cache = {};   // itemId -> full item
+const edits = {};   // itemId -> {field: rawValue}
+let current = null; // open top-level item
+let activeSlot = null, hoverSlot = null;
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function toast(msg, cls = '') {
+  const t = document.createElement('div');
+  t.className = 'toast ' + cls; t.textContent = msg;
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), cls === 'bad' ? 8000 : 3500);
+}
+
+/* ---------- API ---------- */
+function authHeader() {
+  return `MediaBrowser Client="Quick Meta Editor", Device="Browser", DeviceId="${S.deviceId}", Version="1.0.0"` + (S.token ? `, Token="${S.token}"` : '');
+}
+async function api(path, { method = 'GET', body, headers = {} } = {}) {
+  const r = await fetch(S.server + path, { method, body, headers: { Authorization: authHeader(), ...headers } });
+  if (!r.ok) {
+    const txt = await r.text().catch(() => '');
+    const err = new Error(`${method} ${path.split('?')[0]} → ${r.status} ${txt.slice(0, 200)}`);
+    err.status = r.status; throw err;
+  }
+  if (r.status === 204) return null;
+  const ct = r.headers.get('content-type') || '';
+  return ct.includes('json') ? r.json() : r.text();
+}
+async function getItem(id) {
+  let it;
+  try { it = await api(`/Items/${id}?userId=${S.userId}`); }        // 10.9+
+  catch (e) { it = await api(`/Users/${S.userId}/Items/${id}`); }    // older servers
+  cache[id] = it;
+  return it;
+}
+function imgUrl(id, type, index, tag, w = 400) {
+  return `${S.server}/Items/${id}/Images/${type}${index != null ? '/' + index : ''}?fillWidth=${w}&quality=90${tag ? '&tag=' + tag : '&t=' + Date.now()}`;
+}
+
+/* ---------- connect ---------- */
+function showConnect() {
+  $('#logout').hidden = true; $('#who').textContent = ''; $('#list').innerHTML = '';
+  $('#main').innerHTML = `
+  <div id="connect" class="card">
+    <div class="card-h"><h2>Connect to Jellyfin</h2></div>
+    <div class="fld"><label>Server URL</label><input id="cServer" placeholder="http://192.168.1.10:8096" value="${esc(S.server)}"></div>
+    <div class="tabs"><button class="on" data-tab="login">Username / password</button><button data-tab="key">API key</button></div>
+    <div data-pane="login">
+      <div class="fld"><label>Username (admin)</label><input id="cUser" value="${esc(S.userName)}" autocomplete="username"></div>
+      <div class="fld"><label>Password</label><input id="cPass" type="password" autocomplete="current-password"></div>
+    </div>
+    <div data-pane="key" hidden>
+      <div class="fld"><label>API key</label><input id="cKey" placeholder="Dashboard → API Keys"></div>
+    </div>
+    <button class="primary" id="cGo" style="width:100%">Connect</button>
+    <p class="hint">Use an <b>administrator</b> account — editing metadata and images needs admin rights. Credentials are only sent to your server and the session token is remembered in this browser.</p>
+  </div>`;
+  let tab = 'login';
+  $$('#connect .tabs button').forEach(b => b.onclick = () => {
+    tab = b.dataset.tab;
+    $$('#connect .tabs button').forEach(x => x.classList.toggle('on', x === b));
+    $$('#connect [data-pane]').forEach(p => p.hidden = p.dataset.pane !== tab);
+  });
+  const go = async () => {
+    S.server = $('#cServer').value.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//.test(S.server)) S.server = 'http://' + S.server;
+    try {
+      if (tab === 'login') {
+        S.token = '';
+        const r = await api('/Users/AuthenticateByName', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ Username: $('#cUser').value, Pw: $('#cPass').value }),
+        });
+        S.token = r.AccessToken; S.userId = r.User.Id; S.userName = r.User.Name;
+        if (!r.User.Policy?.IsAdministrator) toast('This user is not an administrator — saving will probably fail.', 'bad');
+      } else {
+        S.token = $('#cKey').value.trim();
+        const users = await api('/Users');
+        const u = users.find(u => u.Policy?.IsAdministrator) || users[0];
+        S.userId = u.Id; S.userName = u.Name + ' (API key)';
+      }
+      ['server', 'token', 'userId', 'userName'].forEach(k => LS.set(k, S[k]));
+      start();
+    } catch (e) {
+      toast(e.message.includes('Failed to fetch')
+        ? `Couldn't reach ${S.server}. Check the URL/port, and that you opened this file directly (not over https) so the browser allows http.`
+        : e.message, 'bad');
+    }
+  };
+  $('#cGo').onclick = go;
+  $$('#connect input').forEach(i => i.onkeydown = e => { if (e.key === 'Enter') go(); });
+}
+$('#logout').onclick = () => {
+  if (dirtyIds().length && !confirm('You have unsaved changes. Disconnect anyway?')) return;
+  S.token = ''; LS.set('token', null); Object.keys(edits).forEach(k => delete edits[k]); updateDirty(); showConnect();
+};
+
+async function start() {
+  $('#logout').hidden = false;
+  $('#who').textContent = `${S.userName} @ ${S.server.replace(/^https?:\/\//, '')}`;
+  $('#main').innerHTML = `<div class="empty help">
+    <h2 style="color:var(--text)">Pick a show on the left</h2>
+    <p>Images: click a box, then <kbd>Ctrl</kbd>+<kbd>V</kbd> an image (or an image URL). You can also drag &amp; drop files or images from another tab.</p>
+    <p>Metadata: type into the fields, or use <b>Paste metadata</b> to fill everything from JSON / “Key: value” text.<br>
+    Episodes: open a season and use <b>Bulk paste episodes</b> (e.g. copy a Wikipedia episode table).</p>
+    <p>Edited fields turn yellow — hit <b>Save all</b> when you're done.</p></div>`;
+  try { await loadList(); }
+  catch (e) {
+    if (e.status === 401) { toast('Session expired — please log in again.', 'bad'); showConnect(); }
+    else toast(e.message, 'bad');
+  }
+}
+
+/* ---------- sidebar list ---------- */
+let listTimer;
+$('#search').oninput = () => { clearTimeout(listTimer); listTimer = setTimeout(loadList, 250); };
+$('#kind').onchange = loadList;
+async function loadList() {
+  const q = $('#search').value.trim();
+  const kind = $('#kind').value;
+  const r = await api(`/Items?userId=${S.userId}&IncludeItemTypes=${kind}&Recursive=true&SortBy=SortName&SortOrder=Ascending` +
+    `&Fields=ProductionYear&EnableImageTypes=Primary&ImageTypeLimit=1&Limit=500` + (q ? `&searchTerm=${encodeURIComponent(q)}` : ''));
+  const items = r.Items || [];
+  $('#list').innerHTML = items.length ? items.map(it => `
+    <div class="li ${current?.Id === it.Id ? 'sel' : ''}" data-id="${it.Id}">
+      ${it.ImageTags?.Primary ? `<img loading="lazy" src="${imgUrl(it.Id, 'Primary', null, it.ImageTags.Primary, 80)}">` : '<div class="noimg"></div>'}
+      <div><div class="t">${esc(it.Name)}</div><div class="muted">${esc(it.ProductionYear || '')}</div></div>
+    </div>`).join('') : '<p class="muted" style="padding:10px">Nothing found.</p>';
+  $$('#list .li').forEach(el => el.onclick = () => openItem(el.dataset.id));
+}
+
+/* ---------- field definitions ---------- */
+const F = {
+  Name: ['Title', 'text'], OriginalTitle: ['Original title', 'text'], ForcedSortName: ['Sort title', 'text'],
+  Overview: ['Overview', 'textarea'], Tagline: ['Tagline', 'text'],
+  PremiereDate: ['Premiere / air date', 'date'], EndDate: ['End date', 'date'], ProductionYear: ['Year', 'number'],
+  Status: ['Status', 'select', ['', 'Continuing', 'Ended', 'Unreleased']],
+  OfficialRating: ['Content rating', 'text'], CommunityRating: ['Community rating', 'number'], CriticRating: ['Critic rating', 'number'],
+  Genres: ['Genres (comma separated)', 'list'], Tags: ['Tags (comma separated)', 'list'], Studios: ['Studios / networks', 'studios'],
+  'ProviderIds.Tmdb': ['TMDB id', 'text'], 'ProviderIds.Tvdb': ['TVDB id', 'text'], 'ProviderIds.Imdb': ['IMDb id', 'text'],
+  IndexNumber: ['#', 'number'], ParentIndexNumber: ['Season #', 'number'],
+};
+const LAYOUT = {
+  Series: ['Name', 'OriginalTitle', 'ForcedSortName', 'ProductionYear', 'PremiereDate', 'EndDate', 'Status', 'OfficialRating',
+    'CommunityRating', 'Tagline', 'Genres', 'Tags', 'Studios', 'ProviderIds.Tmdb', 'ProviderIds.Tvdb', 'ProviderIds.Imdb', 'Overview'],
+  Movie: ['Name', 'OriginalTitle', 'ForcedSortName', 'ProductionYear', 'PremiereDate', 'OfficialRating', 'CommunityRating',
+    'CriticRating', 'Tagline', 'Genres', 'Tags', 'Studios', 'ProviderIds.Tmdb', 'ProviderIds.Imdb', 'Overview'],
+  Season: ['Name', 'IndexNumber', 'PremiereDate', 'ProductionYear', 'Overview'],
+  Episode: ['IndexNumber', 'Name', 'PremiereDate', 'Overview'],
+};
+const IMAGES = {
+  Series: [['Primary', 'Poster', 'r-poster'], ['Backdrop', 'Backdrops', 'r-wide'], ['Logo', 'Logo', 'r-logo logo'], ['Thumb', 'Thumb', 'r-wide'], ['Banner', 'Banner', 'r-banner'], ['Art', 'Clear art', 'r-wide transparent']],
+  Movie: [['Primary', 'Poster', 'r-poster'], ['Backdrop', 'Backdrops', 'r-wide'], ['Logo', 'Logo', 'r-logo logo'], ['Thumb', 'Thumb', 'r-wide'], ['Banner', 'Banner', 'r-banner'], ['Art', 'Clear art', 'r-wide transparent'], ['Disc', 'Disc', 'r-disc disc transparent']],
+  Season: [['Primary', 'Poster', 'r-season']],
+  Episode: [['Primary', 'Still', 'r-ep']],
+};
+
+function getVal(it, key) {
+  if (key.startsWith('ProviderIds.')) return it.ProviderIds?.[key.slice(12)] ?? '';
+  if (key === 'Tagline') return it.Taglines?.[0] ?? '';
+  if (key === 'ForcedSortName') return it.ForcedSortName ?? '';
+  const t = F[key][1], v = it[key];
+  if (t === 'list') return (v || []).join(', ');
+  if (t === 'studios') return (v || []).map(s => s.Name).join(', ');
+  if (t === 'date') return v ? String(v).slice(0, 10) : '';
+  return v ?? '';
+}
+function setVal(it, key, raw) {
+  const s = typeof raw === 'string' ? raw.trim() : raw;
+  if (key === 'LockData') { it.LockData = !!raw; return; }
+  if (key.startsWith('ProviderIds.')) { it.ProviderIds = it.ProviderIds || {}; const p = key.slice(12); s ? it.ProviderIds[p] = s : delete it.ProviderIds[p]; return; }
+  if (key === 'Tagline') { it.Taglines = s ? [s, ...(it.Taglines || []).slice(1)] : (it.Taglines || []).slice(1); return; }
+  const t = F[key][1];
+  if (t === 'list') it[key] = s ? s.split(/\s*[,;|]\s*/).filter(Boolean) : [];
+  else if (t === 'studios') it[key] = s ? s.split(/\s*[,;|]\s*/).filter(Boolean).map(Name => ({ Name })) : [];
+  else if (t === 'date') it[key] = s ? `${s}T00:00:00.0000000Z` : null;
+  else if (t === 'number') it[key] = s === '' || s == null || isNaN(+s) ? null : +s;
+  else it[key] = s || (key === 'Name' ? it.Name : null);
+}
+
+function fieldHtml(it, key) {
+  const [label, type, opts] = F[key];
+  const pending = edits[it.Id]?.[key];
+  const v = pending !== undefined ? pending : getVal(it, key);
+  const a = `class="f" data-id="${it.Id}" data-field="${key}"`;
+  let input;
+  if (type === 'textarea') input = `<textarea ${a} rows="4">${esc(v)}</textarea>`;
+  else if (type === 'select') input = `<select ${a}>${opts.map(o => `<option ${o === v ? 'selected' : ''} value="${o}">${o || '—'}</option>`).join('')}</select>`;
+  else input = `<input ${a} type="${type === 'date' ? 'date' : type === 'number' ? 'number' : 'text'}" ${type === 'number' ? 'step="any"' : ''} value="${esc(v)}">`;
+  return `<div class="fld ${type === 'textarea' ? 'wide' : ''} ${pending !== undefined ? 'dirty' : ''}"><label>${label}</label>${input}</div>`;
+}
+const formHtml = (it, kind) => `<div class="grid">${LAYOUT[kind].map(k => fieldHtml(it, k)).join('')}</div>`;
+
+/* ---------- image slots ---------- */
+function slotHtml(it, type, label, cls, index, tag, isAdd) {
+  const has = !!tag;
+  return `<div class="slotwrap"><div class="cap"><span>${label}</span></div>
+    <div class="slot ${cls} ${has ? 'has' : ''}" tabindex="0" data-id="${it.Id}" data-type="${type}" ${index != null ? `data-index="${index}"` : ''} ${isAdd ? 'data-add="1"' : ''}
+      title="Click, then Ctrl+V an image or image URL — or drop a file here">
+      ${has ? `<img src="${imgUrl(it.Id, type, index, tag, type === 'Primary' && cls.includes('poster') ? 300 : 500)}" alt="" onload="this.parentNode.querySelector('.dims').textContent=this.naturalWidth+'×'+this.naturalHeight">` : `<span>${isAdd ? '+ add' : 'empty'}<br>click &amp; paste</span>`}
+      <div class="acts">
+        <button data-act="file" title="Choose file">📁</button>
+        <button data-act="url" title="From URL">🔗</button>
+        ${has ? '<button data-act="del" title="Delete image">✕</button>' : ''}
+      </div>
+      ${has ? '<span class="dims"></span>' : ''}
+    </div></div>`;
+}
+function imagesHtml(it, kind) {
+  return IMAGES[kind].map(([type, label, cls]) => {
+    if (type === 'Backdrop') {
+      const tags = it.BackdropImageTags || [];
+      return tags.map((t, i) => slotHtml(it, 'Backdrop', `Backdrop ${i + 1}`, cls, i, t)).join('') +
+        slotHtml(it, 'Backdrop', tags.length ? 'Add backdrop' : 'Backdrop', cls, null, null, tags.length > 0);
+    }
+    return slotHtml(it, type, label, cls, null, it.ImageTags?.[type]);
+  }).join('');
+}
+async function refreshImages(id) {
+  const box = $(`#imgs-${id}`); if (!box) return;
+  const prev = activeSlot && activeSlot.dataset.id === id ? [activeSlot.dataset.type, activeSlot.dataset.index, activeSlot.dataset.add] : null;
+  const it = await getItem(id);
+  box.innerHTML = imagesHtml(it, box.dataset.kind);
+  if (prev) {
+    const s = $$('.slot', box).find(s => s.dataset.type === prev[0] && (s.dataset.index === prev[1] || (prev[2] && s.dataset.add)));
+    s ? selectSlot(s) : (activeSlot = null);
+  }
+  if (it.Type === 'Season') { const si = $(`summary[data-season="${id}"] img`); if (si && it.ImageTags?.Primary) si.src = imgUrl(id, 'Primary', null, it.ImageTags.Primary, 80); }
+}
+function selectSlot(s) {
+  if (activeSlot) activeSlot.classList.remove('active');
+  activeSlot = s; s?.classList.add('active');
+}
+
+async function blobToUpload(blob) {
+  let type = blob.type;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) {   // convert gif/bmp/avif/etc. to png
+    const bmp = await createImageBitmap(blob);
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    blob = await new Promise(r => c.toBlob(r, 'image/png')); type = 'image/png';
+  }
+  const b64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result.split(',')[1]); fr.onerror = rej; fr.readAsDataURL(blob); });
+  return { type, b64 };
+}
+async function uploadToSlot(slot, blobs) {
+  const { id, type, index } = slot.dataset;
+  slot.classList.add('busy');
+  try {
+    for (const [n, blob] of blobs.entries()) {
+      const { type: mime, b64 } = await blobToUpload(blob);
+      // replace a specific backdrop only for the first file; extra files are added as new backdrops
+      const path = index != null && n === 0 ? `/Items/${id}/Images/${type}/${index}` : `/Items/${id}/Images/${type}`;
+      await api(path, { method: 'POST', headers: { 'Content-Type': mime }, body: b64 });
+      if (type !== 'Backdrop') break;
+    }
+    toast(`${type} image saved`, 'ok');
+  } catch (e) { toast(e.message, 'bad'); }
+  slot.classList.remove('busy');
+  await refreshImages(id).catch(e => toast(e.message, 'bad'));
+}
+async function urlToSlot(slot, url) {
+  const { id, type } = slot.dataset;
+  slot.classList.add('busy');
+  try {
+    // let the server download it — avoids browser CORS problems
+    await api(`/Items/${id}/RemoteImages/Download?type=${type}&imageUrl=${encodeURIComponent(url)}`, { method: 'POST' });
+    toast(`${type} image downloaded by server`, 'ok');
+  } catch (e) {
+    try { // fallback: fetch in browser (works for CORS-friendly hosts)
+      const b = await (await fetch(url)).blob();
+      if (!b.type.startsWith('image/')) throw new Error();
+      slot.classList.remove('busy'); return uploadToSlot(slot, [b]);
+    } catch { toast(`Couldn't download that URL: ${e.message}`, 'bad'); }
+  }
+  slot.classList.remove('busy');
+  await refreshImages(id).catch(e => toast(e.message, 'bad'));
+}
+
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('.slot .acts button');
+  const slot = e.target.closest('.slot');
+  if (slot) selectSlot(slot);
+  else if (!e.target.closest('#toasts')) selectSlot(null);
+  if (!btn) return;
+  e.stopPropagation();
+  const { id, type, index } = slot.dataset;
+  if (btn.dataset.act === 'file') {
+    const fp = $('#filePick'); fp.multiple = type === 'Backdrop'; fp.value = '';
+    fp.onchange = () => fp.files.length && uploadToSlot(slot, [...fp.files]);
+    fp.click();
+  } else if (btn.dataset.act === 'url') {
+    const u = prompt('Image URL:'); if (u) urlToSlot(slot, u.trim());
+  } else if (btn.dataset.act === 'del') {
+    if (!confirm(`Delete this ${type} image?`)) return;
+    try { await api(`/Items/${id}/Images/${type}` + (index != null ? `/${index}` : ''), { method: 'DELETE' }); toast('Image deleted', 'ok'); }
+    catch (err) { toast(err.message, 'bad'); }
+    refreshImages(id);
+  }
+});
+document.addEventListener('mouseover', e => { hoverSlot = e.target.closest('.slot'); });
+document.addEventListener('paste', e => {
+  const target = activeSlot || hoverSlot;
+  const inText = e.target.matches?.('input, textarea');
+  const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile());
+  if (files.length) {
+    e.preventDefault();
+    if (!target) return toast('Click an image box first, then paste.');
+    return uploadToSlot(target, files);
+  }
+  const text = (e.clipboardData?.getData('text') || '').trim();
+  if (target && !inText && /^https?:\/\/\S+$/i.test(text)) { e.preventDefault(); urlToSlot(target, text); }
+});
+document.addEventListener('dragover', e => { const s = e.target.closest('.slot'); if (s) { e.preventDefault(); s.classList.add('drag'); } });
+document.addEventListener('dragleave', e => { e.target.closest?.('.slot')?.classList.remove('drag'); });
+document.addEventListener('drop', e => {
+  const s = e.target.closest('.slot'); if (!s) return;
+  e.preventDefault(); s.classList.remove('drag'); selectSlot(s);
+  const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/'));
+  if (files.length) return uploadToSlot(s, files);
+  const html = e.dataTransfer.getData('text/html');
+  const src = html && (html.match(/<img[^>]+src="([^"]+)"/i) || [])[1];
+  const url = src || e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+  if (/^https?:\/\//i.test(url?.trim())) urlToSlot(s, url.trim().split('\n')[0]);
+});
+
+/* ---------- edit tracking & saving ---------- */
+document.addEventListener('input', e => {
+  const el = e.target.closest('.f'); if (!el) return;
+  recordEdit(el.dataset.id, el.dataset.field, el.type === 'checkbox' ? el.checked : el.value);
+});
+document.addEventListener('change', e => { const el = e.target.closest('.f'); if (el && el.type === 'checkbox') recordEdit(el.dataset.id, el.dataset.field, el.checked); });
+function recordEdit(id, field, value) {
+  (edits[id] ||= {})[field] = value;
+  $(`.f[data-id="${id}"][data-field="${CSS.escape(field)}"]`)?.closest('.fld')?.classList.add('dirty');
+  updateDirty();
+}
+function setField(id, field, value) {
+  const el = $(`.f[data-id="${id}"][data-field="${CSS.escape(field)}"]`);
+  if (el) el.value = value;
+  recordEdit(id, field, value);
+}
+const dirtyIds = () => Object.keys(edits).filter(id => Object.keys(edits[id]).length);
+function updateDirty() {
+  const n = dirtyIds().length;
+  $('#saveAll').disabled = !n;
+  $('#dirtyCount').textContent = n ? `${n} unsaved item${n > 1 ? 's' : ''}` : '';
+}
+async function saveItem(id) {
+  const it = await getItem(id);   // always start from a fresh, full copy
+  for (const [k, v] of Object.entries(edits[id])) setVal(it, k, v);
+  await api(`/Items/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(it) });
+  cache[id] = it; delete edits[id];
+  $$(`.f[data-id="${id}"]`).forEach(el => el.closest('.fld')?.classList.remove('dirty'));
+}
+async function saveAll() {
+  const ids = dirtyIds(); if (!ids.length) return;
+  $('#saveAll').disabled = true; $('#saveAll').textContent = 'Saving…';
+  let ok = 0;
+  for (const id of ids) {
+    try { await saveItem(id); ok++; }
+    catch (e) { toast(`${cache[id]?.Name || id}: ${e.message}`, 'bad'); }
+  }
+  $('#saveAll').textContent = 'Save all';
+  updateDirty();
+  if (ok) toast(`Saved ${ok} item${ok > 1 ? 's' : ''}`, 'ok');
+  if (current && ids.includes(current.Id)) $('#mainTitle').textContent = cache[current.Id].Name;
+}
+$('#saveAll').onclick = saveAll;
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); saveAll(); } });
+window.addEventListener('beforeunload', e => { if (dirtyIds().length) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- metadata paste (JSON or "Key: value") ---------- */
+const ALIASES = {
+  Name: ['name', 'title', 'seriesname', 'series_name', 'showtitle'],
+  OriginalTitle: ['originaltitle', 'original_title', 'original_name', 'originalname'],
+  ForcedSortName: ['sortname', 'sorttitle', 'sort_title', 'forcedsortname'],
+  Overview: ['overview', 'description', 'plot', 'summary', 'synopsis', 'storyline'],
+  Tagline: ['tagline', 'taglines', 'slogan'],
+  PremiereDate: ['premieredate', 'premiere', 'premiered', 'first_air_date', 'firstaired', 'release_date', 'releasedate', 'released', 'aired', 'airdate', 'air_date', 'date'],
+  EndDate: ['enddate', 'ended', 'last_air_date', 'end_date'],
+  ProductionYear: ['productionyear', 'year'],
+  Status: ['status'],
+  OfficialRating: ['officialrating', 'rated', 'certification', 'contentrating', 'content_rating', 'mpaa', 'parentalrating'],
+  CommunityRating: ['communityrating', 'vote_average', 'rating', 'imdbrating', 'score'],
+  CriticRating: ['criticrating', 'metascore', 'rottentomatoes'],
+  Genres: ['genres', 'genre'],
+  Tags: ['tags', 'keywords', 'tag'],
+  Studios: ['studios', 'studio', 'networks', 'network', 'production_companies', 'companies'],
+  'ProviderIds.Tmdb': ['tmdb', 'tmdbid', 'tmdb_id', 'providerids.tmdb'],
+  'ProviderIds.Tvdb': ['tvdb', 'tvdbid', 'tvdb_id', 'providerids.tvdb'],
+  'ProviderIds.Imdb': ['imdb', 'imdbid', 'imdb_id', 'providerids.imdb'],
+  IndexNumber: ['indexnumber', 'number', 'season_number', 'episode_number', 'episode', 'index'],
+};
+function parseLoose(text) {
+  text = text.trim();
+  try { return JSON.parse(text); } catch {}
+  const o = {}; let last = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z][\w .\-/]{0,30}?)\s*[:=\t]\s*(.*)$/);
+    if (m) { last = m[1]; o[last] = m[2]; }
+    else if (last && line.trim()) o[last] += '\n' + line.trim();   // multi-line values (e.g. overview)
+  }
+  return o;
+}
+const flat = v => Array.isArray(v) ? v.map(x => typeof x === 'object' ? (x?.name ?? x?.Name ?? '') : x).filter(Boolean).join(', ') : (typeof v === 'object' && v ? (v.name ?? v.Name ?? '') : v);
+function toIsoDate(v) {
+  if (!v) return '';
+  const s = String(v);
+  const m = s.match(/(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0];
+  const d = new Date(s.replace(/\(.*?\)/g, '').trim());
+  if (isNaN(d)) return /^\d{4}$/.test(s.trim()) ? `${s.trim()}-01-01` : '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function mapMeta(obj, allowed) {
+  const src = {};
+  for (const [k, v] of Object.entries(obj || {})) src[k.toLowerCase().replace(/\s+/g, '')] = v;
+  if (obj?.ProviderIds) for (const [k, v] of Object.entries(obj.ProviderIds)) src['providerids.' + k.toLowerCase()] = v;
+  if (obj?.external_ids) { src.imdb ??= obj.external_ids.imdb_id; src.tvdb ??= obj.external_ids.tvdb_id; }
+  const out = {};
+  for (const key of allowed) {
+    const hit = [key.toLowerCase(), ...(ALIASES[key] || [])].find(a => src[a] != null && src[a] !== '');
+    if (!hit) continue;
+    let v = flat(src[hit]);
+    const t = F[key][1];
+    if (t === 'date') v = toIsoDate(v);
+    else if (t === 'number') { v = parseFloat(String(v).replace(',', '.')); if (isNaN(v)) continue; if (key === 'CommunityRating' && v > 10) v = v / 10; }
+    else if (key === 'Status') v = /return|continu|airing|production|planned/i.test(v) ? 'Continuing' : /end|cancel/i.test(v) ? 'Ended' : /unrel|upcoming/i.test(v) ? 'Unreleased' : '';
+    else v = String(v).trim();
+    if (key === 'Overview' || key === 'Name') v = String(v).replace(/^["“]|["”]$/g, '');
+    if (v !== '' && v != null) out[key] = String(v);
+  }
+  if (!out.ProductionYear && out.PremiereDate) out.ProductionYear = out.PremiereDate.slice(0, 4);
+  return out;
+}
+function metaToolHtml(it, kind) {
+  return `<details class="tool"><summary>📋 Paste metadata (JSON or “Key: value” lines)</summary><div class="in">
+    <textarea data-meta="${it.Id}" placeholder='{"title":"…","overview":"…","year":2021,"genres":["Drama"]}\n\nor\n\nTitle: Breaking Bad\nYear: 2008\nGenres: Drama, Crime\nOverview: A high school chemistry teacher…'></textarea>
+    <div><button data-meta-apply="${it.Id}" data-kind="${kind}">Fill fields</button> <span class="hint">Works with TMDB/OMDb/IMDb-style JSON or plain text. Fields are filled but not saved until you click Save all.</span></div>
+  </div></details>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-meta-apply]'); if (!b) return;
+  const id = b.dataset.metaApply;
+  const text = $(`textarea[data-meta="${id}"]`).value;
+  const m = mapMeta(parseLoose(text), LAYOUT[b.dataset.kind]);
+  const keys = Object.keys(m);
+  if (!keys.length) return toast("Couldn't find any recognisable fields in that text.", 'bad');
+  keys.forEach(k => setField(id, k, m[k]));
+  toast(`Filled ${keys.length} field${keys.length > 1 ? 's' : ''}: ${keys.map(k => F[k][0].split(' (')[0]).join(', ')}`, 'ok');
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  const id = b.dataset.copy, it = cache[id], out = {};
+  for (const k of LAYOUT[b.dataset.kind]) {
+    const v = edits[id]?.[k] ?? getVal(it, k);
+    if (v !== '' && v != null) out[k] = F[k][1] === 'list' || F[k][1] === 'studios' ? String(v).split(/\s*,\s*/) : v;
+  }
+  try { await navigator.clipboard.writeText(JSON.stringify(out, null, 2)); toast('Metadata copied as JSON', 'ok'); }
+  catch { prompt('Copy this:', JSON.stringify(out)); }
+});
+
+/* ---------- open a show / movie ---------- */
+async function openItem(id) {
+  $$('#list .li').forEach(l => l.classList.toggle('sel', l.dataset.id === id));
+  $('#main').innerHTML = '<p class="muted">Loading…</p>';
+  selectSlot(null);
+  try {
+    const it = await getItem(id);
+    current = it;
+    const kind = it.Type === 'Movie' ? 'Movie' : 'Series';
+    $('#main').innerHTML = `
+      <section class="card">
+        <div class="card-h">
+          <h2 id="mainTitle">${esc(it.Name)}</h2>
+          <button data-copy="${it.Id}" data-kind="${kind}">Copy metadata</button>
+          <a href="${S.server}/web/#/details?id=${it.Id}" target="_blank"><button>Open in Jellyfin ↗</button></a>
+        </div>
+        <div class="imgs" id="imgs-${it.Id}" data-kind="${kind}">${imagesHtml(it, kind)}</div>
+        ${metaToolHtml(it, kind)}
+        ${formHtml(it, kind)}
+        <label class="check"><input type="checkbox" class="f" data-id="${it.Id}" data-field="LockData" ${it.LockData ? 'checked' : ''}>
+          Lock metadata — stop Jellyfin's scheduled refresh from overwriting your edits</label>
+      </section>
+      <div id="seasons"></div>`;
+    if (kind === 'Series') loadSeasons(it);
+  } catch (e) { $('#main').innerHTML = ''; toast(e.message, 'bad'); }
+}
+async function loadSeasons(series) {
+  const box = $('#seasons');
+  box.innerHTML = '<p class="muted">Loading seasons…</p>';
+  const r = await api(`/Shows/${series.Id}/Seasons?userId=${S.userId}&Fields=Overview,PremiereDate,ProductionYear,ChildCount`);
+  const seasons = r.Items || [];
+  seasons.forEach(s => cache[s.Id] ||= s);
+  box.innerHTML = `<h3 style="margin:22px 0 10px">Seasons</h3>` + (seasons.map(s => `
+    <details class="season" data-series="${series.Id}" data-season="${s.Id}">
+      <summary data-season="${s.Id}">
+        ${s.ImageTags?.Primary ? `<img src="${imgUrl(s.Id, 'Primary', null, s.ImageTags.Primary, 80)}">` : '<img alt="">'}
+        <b>${esc(s.Name)}</b><span class="muted">${s.ChildCount != null ? s.ChildCount + ' episodes' : ''}</span>
+      </summary>
+      <div class="body"><p class="muted">Loading…</p></div>
+    </details>`).join('') || '<p class="muted">No seasons found.</p>');
+  $$('details.season', box).forEach(d => d.addEventListener('toggle', () => { if (d.open && !d.dataset.loaded) loadSeason(d); }));
+}
+async function loadSeason(d) {
+  d.dataset.loaded = '1';
+  const body = $('.body', d);
+  try {
+    const season = await getItem(d.dataset.season);
+    const r = await api(`/Shows/${d.dataset.series}/Episodes?seasonId=${season.Id}&userId=${S.userId}&Fields=Overview,PremiereDate,ProviderIds`);
+    const eps = r.Items || [];
+    eps.forEach(ep => cache[ep.Id] = ep);
+    body.innerHTML = `
+      <div class="season-top">
+        <div class="imgs" id="imgs-${season.Id}" data-kind="Season">${imagesHtml(season, 'Season')}</div>
+        ${formHtml(season, 'Season')}
+      </div>
+      <details class="tool"><summary>📋 Bulk paste episodes</summary><div class="in">
+        <textarea data-bulk="${season.Id}" placeholder="Paste rows from a spreadsheet / Wikipedia episode table / TMDB JSON.\n\nEither with a header row:\nNo.\tTitle\tAir date\tOverview\n1\tPilot\t2008-01-20\tWalter White…\n\nor simple lines:\n1. Pilot\n2. Cat's in the Bag..."></textarea>
+        <div><button data-bulk-preview="${season.Id}">Preview</button> <span class="hint">Rows are matched to episodes by episode number.</span></div>
+        <div data-bulk-out="${season.Id}"></div>
+      </div></details>
+      ${eps.map(ep => `
+        <div class="ep">
+          <div class="imgs" id="imgs-${ep.Id}" data-kind="Episode" style="margin:0">${imagesHtml(ep, 'Episode')}</div>
+          ${formHtml(ep, 'Episode')}
+        </div>`).join('') || '<p class="muted">No episodes.</p>'}`;
+    d._episodes = eps;
+  } catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; d.dataset.loaded = ''; }
+}
+
+/* ---------- bulk episode paste ---------- */
+const unquote = s => String(s ?? '').trim().replace(/^["“'‘]+|["”'’]+$/g, '').replace(/\[\d+\]/g, '').trim();
+function parseEpisodes(text) {
+  text = text.trim();
+  if (/^[\[{]/.test(text)) {           // JSON (TMDB season JSON, array of episodes, etc.)
+    try {
+      let j = JSON.parse(text); if (!Array.isArray(j)) j = j.episodes || j.Episodes || j.Items || j.data || [];
+      return j.map(e => ({
+        num: +(e.episode_number ?? e.IndexNumber ?? e.number ?? e.episode ?? e.ep),
+        title: unquote(e.name ?? e.Name ?? e.title ?? ''), date: toIsoDate(e.air_date ?? e.PremiereDate ?? e.aired ?? e.airdate ?? e.firstAired ?? e.date ?? ''),
+        overview: (e.overview ?? e.Overview ?? e.summary ?? e.description ?? e.plot ?? '').replace(/<[^>]+>/g, '').trim(),
+      }));
+    } catch {}
+  }
+  let rows = text.split(/\r?\n/).filter(l => l.trim());
+  const tabbed = rows.some(r => r.includes('\t'));
+  if (!tabbed) {                       // "1. Title", "E01 - Title", "Episode 3: Title"
+    return rows.map(l => {
+      const m = l.match(/^\s*(?:S\d+\s*)?(?:E|Ep\.?|Episode)?\s*(\d+)\s*[.:)\-–—]?\s+(.+)$/i);
+      return m ? { num: +m[1], title: unquote(m[2]) } : null;
+    }).filter(Boolean);
+  }
+  rows = rows.map(r => r.split('\t'));
+  // Wikipedia puts the overview on its own line after each row — glue those back on
+  const merged = [];
+  for (const r of rows) {
+    if (r.length === 1 && merged.length && !/^\d+$/.test(r[0].trim())) merged.at(-1).push(r[0]);
+    else merged.push(r);
+  }
+  rows = merged;
+  let cols = { num: -1, title: -1, date: -1, overview: -1 };
+  const head = rows[0].map(c => c.toLowerCase());
+  const isHeader = head.some(c => /title|name|date|no\.|episode|overview|summary/.test(c)) && !head.some(c => /^\d+$/.test(c.trim()));
+  if (isHeader) {
+    rows.shift();
+    const find = re => head.findIndex(c => re.test(c));
+    cols.num = find(/in\s*season|episode\s*(no|#|number)/); if (cols.num < 0) cols.num = find(/^(no|#|ep|episode|number|n°)/);
+    cols.title = find(/title|name/); cols.date = find(/date|air|release/); cols.overview = find(/overview|summary|description|plot|synopsis/);
+  }
+  return rows.map(r => {
+    const c = r.map(x => x.trim());
+    let { num, title, date, overview } = cols;
+    if (!isHeader) {
+      const numeric = c.map((x, i) => /^\d+$/.test(x) ? i : -1).filter(i => i >= 0);
+      num = numeric.length >= 2 && numeric[1] === numeric[0] + 1 ? numeric[1] : numeric[0] ?? -1;   // "overall | in season" → in season
+      title = c.findIndex((x, i) => i > num && !/^\d+$/.test(x) && x);
+      date = c.findIndex((x, i) => i !== title && i !== num && toIsoDate(x) && /\d{4}/.test(x) && x.length < 60);
+    }
+    if (overview < 0) {
+      const extra = c.map((x, i) => [x, i]).filter(([x, i]) => i !== title && i !== num && i !== date && x.length > 40).sort((a, b) => b[0].length - a[0].length)[0];
+      overview = extra ? extra[1] : -1;
+    }
+    return {
+      num: num >= 0 ? parseInt(c[num]) : NaN, title: title >= 0 ? unquote(c[title]) : '',
+      date: date >= 0 ? toIsoDate(c[date]) : '', overview: overview >= 0 ? c.slice(overview).join(' ').trim() : '',
+    };
+  }).filter(r => !isNaN(r.num));
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-bulk-preview]'); if (!b) return;
+  const sid = b.dataset.bulkPreview;
+  const d = $(`details.season[data-season="${sid}"]`);
+  const eps = d._episodes || [];
+  const rows = parseEpisodes($(`textarea[data-bulk="${sid}"]`).value);
+  const out = $(`[data-bulk-out="${sid}"]`);
+  if (!rows.length) { out.innerHTML = '<p class="muted">No rows with an episode number found.</p>'; return; }
+  const matched = rows.map(r => ({ r, ep: eps.find(e => e.IndexNumber === r.num) }));
+  out.innerHTML = `<table class="preview"><tr><th>#</th><th>Current</th><th>New title</th><th>Air date</th><th>Overview</th></tr>
+    ${matched.map(({ r, ep }) => `<tr class="${ep ? '' : 'nomatch'}"><td>${r.num}</td><td>${ep ? esc(ep.Name) : 'no such episode'}</td>
+      <td>${esc(r.title)}</td><td>${esc(r.date)}</td><td>${esc(r.overview.slice(0, 90))}${r.overview.length > 90 ? '…' : ''}</td></tr>`).join('')}
+    </table>
+    <label class="check"><input type="checkbox" data-bulk-skip checked> Don't blank out fields that the paste leaves empty</label>
+    <div style="margin-top:8px"><button class="primary" data-bulk-apply="${sid}">Apply to ${matched.filter(m => m.ep).length} episodes</button></div>`;
+  out._matched = matched;
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-bulk-apply]'); if (!b) return;
+  const out = $(`[data-bulk-out="${b.dataset.bulkApply}"]`);
+  const skip = $('[data-bulk-skip]', out).checked;
+  let n = 0;
+  for (const { r, ep } of out._matched) {
+    if (!ep) continue;
+    for (const [f, v] of [['Name', r.title], ['PremiereDate', r.date], ['Overview', r.overview]]) if (v || !skip) setField(ep.Id, f, v || '');
+    n++;
+  }
+  out.innerHTML = `<p class="hint">Filled ${n} episodes — review below, then click <b>Save all</b>.</p>`;
+});
+
+/* ---------- boot ---------- */
+// When served by the plugin (http://server/QuickEditor) reuse the Jellyfin web login from this origin.
+async function fromJellyfinWeb() {
+  if (!/^https?:$/.test(location.protocol) || !/\/QuickEditor\/?$/i.test(location.pathname)) return false;
+  const origin = location.origin + location.pathname.replace(/\/QuickEditor\/?$/i, '');
+  S.server = origin;
+  let creds; try { creds = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}'); } catch { creds = {}; }
+  const servers = (creds.Servers || []).filter(s => s.AccessToken && s.UserId);
+  const norm = u => String(u || '').replace(/\/+$/, '').toLowerCase();
+  servers.sort((a, b) => {
+    const match = s => [s.ManualAddress, s.LocalAddress, s.RemoteAddress].some(u => norm(u) === norm(origin)) ? 1 : 0;
+    return match(b) - match(a) || (b.DateLastAccessed || 0) - (a.DateLastAccessed || 0);
+  });
+  for (const srv of servers) {
+    S.token = srv.AccessToken; S.userId = srv.UserId;
+    try {
+      const me = await api('/Users/Me');
+      S.userName = me.Name; S.viaWeb = true;
+      if (!me.Policy?.IsAdministrator) toast('You are not signed in as an administrator — saving will probably fail.', 'bad');
+      return true;
+    } catch {}
+  }
+  S.token = '';
+  return false;
+}
+(async () => {
+  if (await fromJellyfinWeb()) { start(); $('#logout').hidden = true; }
+  else if (S.server && S.token) start();
+  else showConnect();
+})();
+</script>
+</body>
+</html>
