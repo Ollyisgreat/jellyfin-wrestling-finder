@@ -9,11 +9,16 @@
     <style>
         #WrestlingFinderPage .wf-card { background: rgba(255,255,255,.05); border-radius: 8px; padding: 1em 1.2em; margin-bottom: 1.2em; }
         #WrestlingFinderPage .wf-row { display: flex; gap: .6em; align-items: flex-end; flex-wrap: wrap; }
-        #WrestlingFinderPage .wf-row .inputContainer { flex: 1; min-width: 240px; margin-bottom: 0; }
+        #WrestlingFinderPage .wf-row > .inputContainer, #WrestlingFinderPage .wf-row > .selectContainer { flex: 1; min-width: 200px; margin-bottom: 0; }
+        #WrestlingFinderPage .wf-tabs { display: flex; gap: .4em; margin-bottom: 1em; }
+        #WrestlingFinderPage .wf-tab { cursor: pointer; border: 1px solid rgba(255,255,255,.25); border-radius: 20px; padding: .45em 1.1em; background: transparent; color: inherit; font: inherit; }
+        #WrestlingFinderPage .wf-tab.selected { background: #00a4dc; border-color: #00a4dc; color: #fff; }
         #WrestlingFinderPage .wf-chips { display: flex; flex-wrap: wrap; gap: .5em; margin-top: .8em; }
         #WrestlingFinderPage .wf-chip { cursor: pointer; border: 1px solid rgba(255,255,255,.25); border-radius: 16px; padding: .35em .9em; background: transparent; color: inherit; font: inherit; }
         #WrestlingFinderPage .wf-chip.selected { background: #00a4dc; border-color: #00a4dc; color: #fff; }
         #WrestlingFinderPage .wf-desc { opacity: .7; font-size: .9em; margin-top: .6em; }
+        #WrestlingFinderPage .wf-desc a, #WrestlingFinderPage .wf-link { color: #00a4dc; }
+        #WrestlingFinderPage .wf-path { font-family: monospace; font-size: .9em; background: rgba(0,0,0,.3); padding: .5em .7em; border-radius: 4px; margin-top: .8em; word-break: break-all; }
         #WrestlingFinderPage .wf-result { display: flex; gap: 1em; padding: .8em 0; border-top: 1px solid rgba(255,255,255,.1); align-items: center; }
         #WrestlingFinderPage .wf-result img { width: 160px; height: 90px; object-fit: cover; border-radius: 4px; background: #222; flex-shrink: 0; }
         #WrestlingFinderPage .wf-result .wf-info { flex: 1; min-width: 0; }
@@ -27,50 +32,84 @@
         #WrestlingFinderPage .wf-bar div { height: 100%; background: #00a4dc; }
         #WrestlingFinderPage .wf-job { padding: .6em 0; border-top: 1px solid rgba(255,255,255,.1); }
         #WrestlingFinderPage .wf-status { opacity: .8; margin: .8em 0; }
-        @media (max-width: 600px) { #WrestlingFinderPage .wf-result img { width: 110px; height: 62px; } }
+        #WrestlingFinderPage .wf-hidden { display: none !important; }
+        #WrestlingFinderPage input[type=date] { color-scheme: dark; }
+        @media (max-width: 600px) { #WrestlingFinderPage .wf-result { flex-wrap: wrap; } #WrestlingFinderPage .wf-result img { width: 110px; height: 62px; } }
     </style>
 
     <div data-role="content">
         <div class="content-primary">
             <h2 class="sectionTitle">Wrestling Finder</h2>
 
-            <!-- 1. Event -->
+            <!-- 1. What -->
             <div class="wf-card">
-                <h3 style="margin-top:0">1. Which event?</h3>
-                <form id="wfFindForm">
+                <div class="wf-tabs">
+                    <button type="button" class="wf-tab selected" data-mode="event">Event / PPV</button>
+                    <button type="button" class="wf-tab" data-mode="episode">TV episode</button>
+                </div>
+
+                <form id="wfEventForm">
                     <div class="wf-row">
                         <div class="inputContainer">
                             <input is="emby-input" type="text" id="wfQuery" label="Event (e.g. Elimination Chamber 2025, WM 41, rumble 24)" autocomplete="off" />
                         </div>
                         <button is="emby-button" type="submit" class="raised button-submit"><span>Find event</span></button>
                     </div>
+                    <div id="wfCandidates" class="wf-chips"></div>
+                    <div id="wfCandidateDesc" class="wf-desc"></div>
                 </form>
-                <div id="wfCandidates" class="wf-chips"></div>
-                <div id="wfCandidateDesc" class="wf-desc"></div>
+
+                <form id="wfEpisodeForm" class="wf-hidden">
+                    <div class="wf-row">
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="wfShow" label="Show (e.g. Raw, SmackDown, Dynamite, Nitro)" autocomplete="off" list="wfShowList" />
+                            <datalist id="wfShowList"></datalist>
+                        </div>
+                        <div class="inputContainer" style="max-width:220px">
+                            <input is="emby-input" type="date" id="wfDate" label="Date it aired" />
+                        </div>
+                        <button is="emby-button" type="submit" class="raised button-submit"><span>Find episode</span></button>
+                    </div>
+                    <div id="wfShowResolved" class="wf-desc"></div>
+                </form>
             </div>
 
-            <!-- 2. Results -->
-            <div class="wf-card" id="wfResultsCard" style="display:none">
-                <h3 style="margin-top:0">2. Pick the right video</h3>
+            <!-- 2. Where -->
+            <div class="wf-card wf-hidden" id="wfSaveCard">
+                <h3 style="margin-top:0">Save to</h3>
+                <div class="wf-row">
+                    <div class="selectContainer">
+                        <select is="emby-select" id="wfFolder" label="Library"></select>
+                    </div>
+                    <div class="selectContainer">
+                        <select is="emby-select" id="wfSub" label="Folder inside it"></select>
+                    </div>
+                    <div class="inputContainer wf-hidden" id="wfNewSubWrap">
+                        <input is="emby-input" type="text" id="wfNewSub" label="New folder name" autocomplete="off" />
+                    </div>
+                </div>
+                <div class="wf-row" style="margin-top:.6em">
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="wfName" label="Name" autocomplete="off" />
+                    </div>
+                </div>
+                <div class="wf-path" id="wfPathPreview"></div>
+            </div>
+
+            <!-- 3. Pick a video -->
+            <div class="wf-card wf-hidden" id="wfResultsCard">
+                <h3 style="margin-top:0">Pick the right video</h3>
                 <div class="wf-row" style="align-items:center; justify-content:space-between">
                     <div id="wfResultsSummary"></div>
                     <label class="checkboxContainer" style="margin:0">
                         <input is="emby-checkbox" type="checkbox" id="wfShowAll" />
-                        <span>Show hidden results (short / highlights)</span>
+                        <span>Show hidden results</span>
                     </label>
-                </div>
-                <div class="wf-row" style="margin-top:.6em">
-                    <div class="inputContainer">
-                        <input is="emby-input" type="text" id="wfFileName" label="Save as" />
-                    </div>
-                    <div class="selectContainer" style="flex:1; min-width:240px; margin-bottom:0">
-                        <select is="emby-select" id="wfFolder" label="Save to library"></select>
-                    </div>
                 </div>
                 <div id="wfResults"></div>
             </div>
 
-            <!-- 3. Downloads -->
+            <!-- Downloads -->
             <div class="wf-card">
                 <div class="wf-row" style="align-items:center; justify-content:space-between">
                     <h3 style="margin:0">Downloads</h3>
@@ -84,12 +123,11 @@
                 <summary style="cursor:pointer; font-size:1.15em">Settings</summary>
                 <form id="wfSettingsForm" style="margin-top:1em">
                     <div class="inputContainer">
-                        <select is="emby-select" id="DownloadPath" label="Default library folder"></select>
-                        <div class="fieldDescription">Pre-selected for every download (the last folder you used is remembered). Each event gets its own subfolder.</div>
+                        <input is="emby-input" type="number" id="MinDurationMinutes" label="Minimum length for a full event (minutes)" min="0" />
                     </div>
                     <div class="inputContainer">
-                        <input is="emby-input" type="number" id="MinDurationMinutes" label="Minimum length for a full event (minutes)" min="0" />
-                        <div class="fieldDescription">Shorter videos (highlights, previews) are hidden by default.</div>
+                        <input is="emby-input" type="number" id="MinEpisodeMinutes" label="Minimum length for a full TV episode (minutes)" min="0" />
+                        <div class="fieldDescription">Shorter videos (highlights, clips, previews) are hidden unless you tick "Show hidden results".</div>
                     </div>
                     <div class="inputContainer">
                         <input is="emby-input" type="number" id="ResultsPerSource" label="Results per site" min="1" max="50" />
@@ -102,23 +140,21 @@
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchDailymotion" /><span>Search Dailymotion</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ScanLibraryAfterDownload" /><span>Scan libraries when a download finishes</span></label>
                     <div class="inputContainer">
-                        <input is="emby-input" type="text" id="YtDlpPath" label="yt-dlp path (optional)" />
-                        <div class="fieldDescription">Leave blank to use yt-dlp from the system, or let the plugin download it.</div>
-                    </div>
-                    <div class="inputContainer">
                         <label for="YouTubeCookies" style="display:block; margin-bottom:.4em">YouTube cookies (fixes "Sign in to confirm you're not a bot")</label>
-                        <textarea id="YouTubeCookies" rows="5" spellcheck="false" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:.8em; background:#292929; color:inherit; border:1px solid rgba(255,255,255,.2); border-radius:4px; padding:.5em" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com	TRUE	/	TRUE	...	"></textarea>
+                        <textarea id="YouTubeCookies" rows="5" spellcheck="false" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:.8em; background:#292929; color:inherit; border:1px solid rgba(255,255,255,.2); border-radius:4px; padding:.5em" placeholder="# Netscape HTTP Cookie File"></textarea>
                         <div class="fieldDescription">
-                            On a computer: install the <b>Get cookies.txt LOCALLY</b> extension in Chrome or Firefox, open youtube.com while signed in,
-                            click the extension and <b>Copy</b>, then paste here and Save. Using a spare Google account is a good idea.
-                            Cookies last weeks to months; if the error comes back, paste fresh ones.
+                            Export your youtube.com cookies in <b>Netscape</b> format and paste them here
+                            (iPhone: the Cookie-Editor Safari extension; computer: Get cookies.txt LOCALLY). A spare Google account is safest.
                         </div>
                     </div>
                     <div class="inputContainer">
-                        <input is="emby-input" type="text" id="FfmpegPath" label="ffmpeg path (optional)" />
-                        <div class="fieldDescription">Leave blank to find Jellyfin's own ffmpeg automatically.</div>
+                        <input is="emby-input" type="text" id="YtDlpPath" label="yt-dlp path (optional)" />
                     </div>
-                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="AutoInstallYtDlp" /><span>Download yt-dlp and ffmpeg automatically if they're missing</span></label>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="FfmpegPath" label="ffmpeg path (optional)" />
+                        <div class="fieldDescription">Leave both blank to find or download them automatically.</div>
+                    </div>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="AutoInstallYtDlp" /><span>Download yt-dlp, ffmpeg and Deno automatically if they're missing</span></label>
                     <div class="wf-row">
                         <button is="emby-button" type="submit" class="raised button-submit"><span>Save settings</span></button>
                         <button is="emby-button" type="button" id="wfUpdateYtDlp" class="raised"><span>Update yt-dlp</span></button>
@@ -133,10 +169,20 @@
             var pluginId = '7c1d2a4e-5b3f-4e8a-9d61-2f0b8c4a9e17';
             var page = document.querySelector('#WrestlingFinderPage');
             var textFields = ['YtDlpPath', 'FfmpegPath', 'YouTubeCookies'];
-            var numFields = ['MinDurationMinutes', 'ResultsPerSource', 'MaxHeight'];
+            var numFields = ['MinDurationMinutes', 'MinEpisodeMinutes', 'ResultsPerSource', 'MaxHeight'];
             var boolFields = ['SearchYouTube', 'SearchInternetArchive', 'SearchDailymotion', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
-            var lastResults = [];
+            var NEW_SUB = '__new__';
+
+            var state = {
+                mode: 'event',
+                folders: [],
+                remembered: {},
+                event: { name: '' },
+                episode: { show: '', date: '' },
+                results: []
+            };
             var pollTimer = null;
+            var previewTimer = null;
 
             function $(sel) { return page.querySelector(sel); }
             function esc(s) {
@@ -151,9 +197,13 @@
                 var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
                 return (h ? h + 'h ' : '') + m + 'm' + (h ? '' : ' ' + s + 's');
             }
-            function apiGet(path, params) {
-                return ApiClient.getJSON(ApiClient.getUrl(path, params));
+            function fmtDate(iso) {
+                var p = (iso || '').split('-');
+                if (p.length !== 3) return iso;
+                var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+                return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
             }
+            function apiGet(path, params) { return ApiClient.getJSON(ApiClient.getUrl(path, params)); }
             function apiPost(path, body) {
                 return ApiClient.ajax({
                     type: 'POST',
@@ -164,16 +214,30 @@
                 });
             }
             function errText(e) {
-                if (!e) return 'Something went wrong';
+                if (!e) return Promise.resolve('Something went wrong');
                 if (e.text) { return e.text().then(function (t) { return t || e.statusText; }); }
                 return Promise.resolve(e.message || String(e));
             }
 
-            // ---------- Step 1: resolve event ----------
-            $('#wfFindForm').addEventListener('submit', function (ev) {
+            // ---------- Mode tabs ----------
+            page.querySelectorAll('.wf-tab').forEach(function (t) {
+                t.addEventListener('click', function () { setMode(t.getAttribute('data-mode')); });
+            });
+            function setMode(mode) {
+                state.mode = mode;
+                page.querySelectorAll('.wf-tab').forEach(function (t) { t.classList.toggle('selected', t.getAttribute('data-mode') === mode); });
+                $('#wfEventForm').classList.toggle('wf-hidden', mode !== 'event');
+                $('#wfEpisodeForm').classList.toggle('wf-hidden', mode !== 'episode');
+                $('#wfSaveCard').classList.add('wf-hidden');
+                $('#wfResultsCard').classList.add('wf-hidden');
+                state.results = [];
+            }
+
+            // ---------- Events ----------
+            $('#wfEventForm').addEventListener('submit', function (ev) {
                 ev.preventDefault();
                 var q = $('#wfQuery').value.trim();
-                if (!q) return;
+                if (!q) return false;
                 $('#wfCandidates').innerHTML = '<div class="wf-status">Looking up event…</div>';
                 $('#wfCandidateDesc').textContent = '';
                 apiGet('WrestlingFinder/Resolve', { query: q }).then(function (cands) {
@@ -198,20 +262,137 @@
                 page.querySelectorAll('.wf-chip').forEach(function (x) { x.classList.remove('selected'); });
                 btn.classList.add('selected');
                 var d = c.Description ? esc(c.Description) : '';
-                if (c.Url) d += (d ? ' — ' : '') + '<a href="' + esc(safeUrl(c.Url)) + '" target="_blank" rel="noopener">Wikipedia</a>';
+                if (c.Url) d += (d ? ' ' : '') + '<a href="' + esc(safeUrl(c.Url)) + '" target="_blank" rel="noopener">Wikipedia</a>';
                 $('#wfCandidateDesc').innerHTML = d;
-                $('#wfFileName').value = c.Name;
-                searchVideos(c.Name);
+                state.event.name = c.Name;
+                $('#wfName').value = c.Name;
+                showSaveCard();
+                search('WrestlingFinder/Search', { eventName: c.Name }, '"' + c.Name + '"');
             }
 
-            // ---------- Step 2: search videos ----------
-            function searchVideos(name) {
-                $('#wfResultsCard').style.display = '';
-                $('#wfResultsSummary').textContent = 'Searching YouTube, Internet Archive and Dailymotion for "' + name + '"…';
+            // ---------- Episodes ----------
+            $('#wfEpisodeForm').addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                var show = $('#wfShow').value.trim();
+                var date = $('#wfDate').value;
+                if (!show) { Dashboard.alert('Type a show name.'); return false; }
+                if (!date) { Dashboard.alert('Pick the date it aired.'); return false; }
+                apiGet('WrestlingFinder/ResolveShow', { query: show }).then(function (r) {
+                    var name = r.Name || show;
+                    state.episode.show = name;
+                    state.episode.date = date;
+                    $('#wfShowResolved').textContent = name + ' · ' + fmtDate(date);
+                    $('#wfName').value = name;
+                    showSaveCard();
+                    search('WrestlingFinder/SearchEpisode', { show: name, date: date }, name + ' on ' + fmtDate(date));
+                });
+                return false;
+            });
+
+            function loadShowList() {
+                apiGet('WrestlingFinder/ResolveShow', { query: '' }).then(function (r) {
+                    $('#wfShowList').innerHTML = (r.Known || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
+                }).catch(function () { });
+            }
+
+            // ---------- Save location ----------
+            function showSaveCard() {
+                $('#wfSaveCard').classList.remove('wf-hidden');
+                var rem = state.remembered;
+                var lib = state.mode === 'episode' ? (rem.EpisodeFolder || rem.EventFolder) : (rem.EventFolder || rem.EpisodeFolder);
+                fillLibraries(lib);
+                loadSubfolders();
+            }
+
+            function fillLibraries(current) {
+                var sel = $('#wfFolder');
+                var html = '';
+                state.folders.forEach(function (f) {
+                    html += '<option value="' + esc(f.Path) + '">' + esc(f.Library + ' (' + f.Path + ')') + '</option>';
+                });
+                if (!state.folders.length) html = '<option value="">No libraries found. Add one in Dashboard → Libraries</option>';
+                sel.innerHTML = html;
+                if (current && state.folders.some(function (f) { return f.Path === current; })) sel.value = current;
+            }
+
+            function loadSubfolders() {
+                var folder = $('#wfFolder').value;
+                var sel = $('#wfSub');
+                if (!folder) { sel.innerHTML = ''; updatePreview(); return; }
+                apiGet('WrestlingFinder/Subfolders', { folder: folder }).then(function (subs) {
+                    var html = '<option value="">(none, straight into the library)</option>';
+                    subs.forEach(function (s) { html += '<option value="' + esc(s) + '">' + esc(s) + '</option>'; });
+                    html += '<option value="' + NEW_SUB + '">+ New folder…</option>';
+                    sel.innerHTML = html;
+                    sel.value = pickSubfolder(subs);
+                    toggleNewSub();
+                    updatePreview();
+                });
+            }
+
+            // Episodes: prefer a folder that matches the show ("Raw" for "WWE Raw"); events: the last one used.
+            function pickSubfolder(subs) {
+                var rem = state.remembered;
+                if (state.mode === 'episode' && state.episode.show) {
+                    var show = state.episode.show.toLowerCase();
+                    var bare = show.replace(/^(wwe|wwf|aew|tna|wcw|ecw|roh|njpw|mlw|nwa)\s+/, '');
+                    var match = subs.filter(function (s) { return s.toLowerCase() === show; })[0]
+                        || subs.filter(function (s) { return s.toLowerCase() === bare; })[0]
+                        || subs.filter(function (s) { var l = s.toLowerCase(); return l.length > 2 && (l.indexOf(bare) >= 0 || bare.indexOf(l) >= 0); })[0];
+                    return match || '';
+                }
+                var last = rem.EventSubfolder;
+                return last && subs.indexOf(last) >= 0 ? last : '';
+            }
+
+            function toggleNewSub() {
+                var isNew = $('#wfSub').value === NEW_SUB;
+                $('#wfNewSubWrap').classList.toggle('wf-hidden', !isNew);
+                if (isNew && !$('#wfNewSub').value && state.mode === 'episode') {
+                    $('#wfNewSub').value = state.episode.show.replace(/^(wwe|wwf|aew|tna|wcw|ecw|roh)\s+/i, '');
+                }
+            }
+
+            function currentSub() {
+                var v = $('#wfSub').value;
+                return v === NEW_SUB ? $('#wfNewSub').value.trim() : v;
+            }
+
+            function currentRequest(url) {
+                return {
+                    Url: url || '',
+                    Mode: state.mode,
+                    Name: $('#wfName').value.trim(),
+                    Date: state.mode === 'episode' ? state.episode.date : '',
+                    Folder: $('#wfFolder').value,
+                    Subfolder: currentSub()
+                };
+            }
+
+            function updatePreview() {
+                clearTimeout(previewTimer);
+                previewTimer = setTimeout(function () {
+                    var req = currentRequest('');
+                    if (!req.Folder) { $('#wfPathPreview').textContent = 'Pick a library'; return; }
+                    apiPost('WrestlingFinder/Preview', req).then(function (r) {
+                        $('#wfPathPreview').textContent = r.Path ? '→ ' + r.Path : (r.Error || '');
+                    }).catch(function () { });
+                }, 200);
+            }
+
+            $('#wfFolder').addEventListener('change', loadSubfolders);
+            $('#wfSub').addEventListener('change', function () { toggleNewSub(); updatePreview(); });
+            $('#wfNewSub').addEventListener('input', updatePreview);
+            $('#wfName').addEventListener('input', updatePreview);
+
+            // ---------- Results ----------
+            function search(path, params, label) {
+                $('#wfResultsCard').classList.remove('wf-hidden');
+                $('#wfResultsSummary').textContent = 'Searching for ' + label + '…';
                 $('#wfResults').innerHTML = '';
-                lastResults = [];
-                apiGet('WrestlingFinder/Search', { eventName: name }).then(function (res) {
-                    lastResults = res || [];
+                state.results = [];
+                apiGet(path, params).then(function (res) {
+                    state.results = res || [];
                     renderResults();
                 }).catch(function (e) {
                     errText(e).then(function (t) { $('#wfResultsSummary').innerHTML = '<span class="wf-warn">' + esc(t) + '</span>'; });
@@ -220,23 +401,24 @@
 
             function renderResults() {
                 var showAll = $('#wfShowAll').checked;
-                var viable = lastResults.filter(function (r) { return r.Viable; });
-                var hidden = lastResults.length - viable.length;
-                var list = showAll ? lastResults : viable;
-                $('#wfResultsSummary').textContent = viable.length + ' likely full event' + (viable.length === 1 ? '' : 's') +
-                    (hidden ? ' · ' + hidden + ' hidden (short or highlights)' : '');
+                var viable = state.results.filter(function (r) { return r.Viable; });
+                var hidden = state.results.length - viable.length;
+                var list = showAll ? state.results : viable;
+                var what = state.mode === 'episode' ? 'full episode' : 'full event';
+                $('#wfResultsSummary').textContent = viable.length + ' likely ' + what + (viable.length === 1 ? '' : 's') +
+                    (hidden ? ' · ' + hidden + ' hidden' : '');
                 if (!list.length) {
                     $('#wfResults').innerHTML = '<div class="wf-status">Nothing full-length found.' + (hidden ? ' Tick "Show hidden results" to see the rest.' : '') + '</div>';
                     return;
                 }
-                $('#wfResults').innerHTML = list.map(function (r, i) {
-                    var idx = lastResults.indexOf(r);
+                $('#wfResults').innerHTML = list.map(function (r) {
+                    var idx = state.results.indexOf(r);
                     return '<div class="wf-result' + (r.Viable ? '' : ' wf-dim') + '">' +
                         '<a href="' + esc(safeUrl(r.Url)) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(safeUrl(r.Thumbnail)) + '" alt=""></a>' +
                         '<div class="wf-info">' +
                         '<a href="' + esc(safeUrl(r.Url)) + '" target="_blank" rel="noopener">' + esc(r.Title) + '</a>' +
                         '<div class="wf-meta">' +
-                        (r.Viable ? '<span class="wf-badge wf-good">Full event?</span>' : '') +
+                        (r.Viable ? '<span class="wf-badge wf-good">Looks right</span>' : '') +
                         '<span class="wf-badge">' + esc(r.Source) + '</span>' +
                         '<strong>' + esc(fmtDuration(r.DurationSeconds)) + '</strong>' +
                         (r.Uploader ? ' · ' + esc(r.Uploader) : '') +
@@ -248,22 +430,21 @@
                         '</div>';
                 }).join('');
                 page.querySelectorAll('.wf-dl').forEach(function (b) {
-                    b.addEventListener('click', function () { download(lastResults[+b.getAttribute('data-idx')], b); });
+                    b.addEventListener('click', function () { download(state.results[+b.getAttribute('data-idx')], b); });
                 });
             }
             $('#wfShowAll').addEventListener('change', renderResults);
 
-            // ---------- Step 3: download ----------
             function download(r, btn) {
-                var name = $('#wfFileName').value.trim();
-                if (!name || !r) return;
+                var req = currentRequest(r.Url);
+                if (!req.Folder) { Dashboard.alert('Pick a library to save into.'); return; }
+                if ($('#wfSub').value === NEW_SUB && !req.Subfolder) { Dashboard.alert('Type a name for the new folder.'); return; }
+                if (!req.Name) { Dashboard.alert('Type a name.'); return; }
                 btn.disabled = true;
-                var folder = $('#wfFolder').value;
-                if (!folder) { Dashboard.alert('Pick a library folder to save into.'); return; }
-                apiPost('WrestlingFinder/Download', { Url: r.Url, EventName: name, Folder: folder }).then(function () {
+                apiPost('WrestlingFinder/Download', req).then(function () {
                     btn.querySelector('span').textContent = 'Queued';
-                    $('#DownloadPath').value = folder;
-                    Dashboard.alert('Download started: ' + name);
+                    if (req.Mode === 'episode') { state.remembered.EpisodeFolder = req.Folder; state.remembered.EpisodeSubfolder = req.Subfolder; }
+                    else { state.remembered.EventFolder = req.Folder; state.remembered.EventSubfolder = req.Subfolder; }
                     refreshJobs();
                 }).catch(function (e) {
                     btn.disabled = false;
@@ -271,26 +452,28 @@
                 });
             }
 
+            // ---------- Downloads ----------
             function refreshJobs() {
                 apiGet('WrestlingFinder/Jobs').then(function (jobs) {
                     var box = $('#wfJobs');
                     if (!jobs.length) { box.innerHTML = '<div class="wf-status">No downloads yet.</div>'; return; }
                     box.innerHTML = jobs.map(function (j) {
                         var pct = Math.max(0, Math.min(100, j.Progress || 0));
-                        return '<div class="wf-job"><strong>' + esc(j.EventName) + '</strong> — ' + esc(j.Status) +
+                        return '<div class="wf-job"><strong>' + esc(j.EventName) + '</strong> · ' + esc(j.Status) +
                             (j.Status === 'Downloading' ? ' ' + pct.toFixed(1) + '%' : '') +
                             '<div class="wf-bar"><div style="width:' + pct + '%"></div></div>' +
+                            (j.Target ? '<div class="wf-meta" style="word-break:break-all">→ ' + esc(j.Target) + '</div>' : '') +
                             '<div class="wf-meta' + (j.Status === 'Failed' ? ' wf-warn' : '') + '" style="word-break:break-all">' + esc(j.Message) + '</div>' +
-                            '<div class="wf-meta"><a href="' + esc(safeUrl(j.Url)) + '" target="_blank" rel="noopener" style="color:#00a4dc">source</a>' +
-                            (j.Status === 'Failed' ? ' · <a href="#" class="wf-retry" data-id="' + esc(j.Id) + '" style="color:#00a4dc">Retry</a>' : '') +
+                            '<div class="wf-meta"><a class="wf-link" href="' + esc(safeUrl(j.Url)) + '" target="_blank" rel="noopener">source</a>' +
+                            (j.Status === 'Failed' ? ' · <a href="#" class="wf-retry wf-link" data-id="' + esc(j.Id) + '">Retry</a>' : '') +
                             '</div></div>';
                     }).join('');
                     box.querySelectorAll('.wf-retry').forEach(function (a) {
                         a.addEventListener('click', function (ev) {
                             ev.preventDefault();
                             var j = jobs.filter(function (x) { return x.Id === a.getAttribute('data-id'); })[0];
-                            if (!j) return;
-                            apiPost('WrestlingFinder/Download', { Url: j.Url, EventName: j.EventName, Folder: j.Folder })
+                            if (!j || !j.Request) return;
+                            apiPost('WrestlingFinder/Download', j.Request)
                                 .then(refreshJobs)
                                 .catch(function (e) { errText(e).then(function (t) { Dashboard.alert(t); }); });
                         });
@@ -299,38 +482,18 @@
             }
             $('#wfClearJobs').addEventListener('click', function () { apiPost('WrestlingFinder/Jobs/Clear').then(refreshJobs); });
 
-            // ---------- Library folders ----------
-            function fillFolderSelect(sel, folders, current) {
-                var html = '';
-                var found = false;
-                folders.forEach(function (f) {
-                    if (f.Path === current) found = true;
-                    html += '<option value="' + esc(f.Path) + '">' + esc(f.Library + ' — ' + f.Path) + '</option>';
-                });
-                if (current && !found) {
-                    html = '<option value="' + esc(current) + '">' + esc(current) + '</option>' + html;
-                }
-                if (!folders.length && !current) {
-                    html = '<option value="">No libraries found — add one in Dashboard → Libraries</option>';
-                }
-                sel.innerHTML = html;
-                if (current) sel.value = current;
-            }
+            // ---------- Settings ----------
             function loadFolders() {
                 return apiGet('WrestlingFinder/Folders').then(function (d) {
-                    fillFolderSelect($('#wfFolder'), d.Folders || [], d.Default);
-                    fillFolderSelect($('#DownloadPath'), d.Folders || [], d.Default);
+                    state.folders = d.Folders || [];
+                    state.remembered = d;
                 });
             }
-
-            // ---------- Settings ----------
             function loadSettings() {
-                loadFolders();
                 ApiClient.getPluginConfiguration(pluginId).then(function (c) {
                     textFields.forEach(function (f) { $('#' + f).value = c[f] || ''; });
                     numFields.forEach(function (f) { $('#' + f).value = c[f]; });
                     boolFields.forEach(function (f) { $('#' + f).checked = !!c[f]; });
-                    if (!c.DownloadPath) page.querySelector('details').open = true;
                 });
             }
             $('#wfSettingsForm').addEventListener('submit', function (ev) {
@@ -338,14 +501,10 @@
                 Dashboard.showLoadingMsg();
                 ApiClient.getPluginConfiguration(pluginId).then(function (c) {
                     textFields.forEach(function (f) { c[f] = $('#' + f).value.trim(); });
-                    c.DownloadPath = $('#DownloadPath').value;
                     numFields.forEach(function (f) { c[f] = parseInt($('#' + f).value, 10) || 0; });
                     boolFields.forEach(function (f) { c[f] = $('#' + f).checked; });
                     return ApiClient.updatePluginConfiguration(pluginId, c);
-                }).then(function (r) {
-                    Dashboard.processPluginConfigurationUpdateResult(r);
-                    $('#wfFolder').value = $('#DownloadPath').value;
-                });
+                }).then(function (r) { Dashboard.processPluginConfigurationUpdateResult(r); });
                 return false;
             });
             $('#wfUpdateYtDlp').addEventListener('click', function () {
@@ -357,6 +516,8 @@
 
             page.addEventListener('pageshow', function () {
                 loadSettings();
+                loadFolders();
+                loadShowList();
                 refreshJobs();
                 if (pollTimer) clearInterval(pollTimer);
                 pollTimer = setInterval(refreshJobs, 3000);

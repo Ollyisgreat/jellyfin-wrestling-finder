@@ -10,6 +10,9 @@ public class EventCandidate
     /// <summary>Gets or sets the clean event name, e.g. "Elimination Chamber 2025".</summary>
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the promotion, e.g. "WWE" (empty if unknown).</summary>
+    public string Promotion { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the Wikipedia page title.</summary>
     public string WikiTitle { get; set; } = string.Empty;
 
@@ -61,11 +64,20 @@ public class DownloadRequest
     /// <summary>Gets or sets the video URL.</summary>
     public string Url { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the event name used for the file and folder.</summary>
-    public string EventName { get; set; } = string.Empty;
+    /// <summary>Gets or sets the kind of download: "event" (PPV / one-off) or "episode" (weekly show).</summary>
+    public string Mode { get; set; } = "event";
 
-    /// <summary>Gets or sets the library folder to save into (empty = the saved default).</summary>
+    /// <summary>Gets or sets the event name ("WWE Elimination Chamber 2025") or show name ("WWE Raw").</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the episode air date as yyyy-MM-dd (episodes only).</summary>
+    public string Date { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the library folder to save into.</summary>
     public string Folder { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the subfolder inside the library folder, e.g. "Raw" (empty = none).</summary>
+    public string Subfolder { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -88,8 +100,17 @@ public class DownloadJob
     /// <summary>Gets or sets the job id.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
-    /// <summary>Gets or sets the event name.</summary>
+    /// <summary>Gets or sets what is being downloaded, e.g. "WWE Raw - 2024-03-04".</summary>
     public string EventName { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the request, so the job can be retried.</summary>
+    public DownloadRequest Request { get; set; } = new();
+
+    /// <summary>Gets or sets the file name without extension.</summary>
+    public string BaseName { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets where it will be saved, relative to the library folder (for display).</summary>
+    public string Target { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the source URL.</summary>
     public string Url { get; set; } = string.Empty;

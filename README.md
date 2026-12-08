@@ -1,14 +1,22 @@
 # Wrestling Finder for Jellyfin
 
-A Jellyfin plugin that finds wrestling events and downloads them into your library.
+A Jellyfin plugin that finds wrestling events and weekly TV episodes and downloads them into your library.
 
-1. **Type an event**, however you like: `Elimination Chamber 2025`, `ec 25`, `WM 41`, `rumble 2024`.
-   The plugin checks Wikipedia and shows the proper event names it finds. The best match is picked for you, and you can click a different one.
-2. **It searches** YouTube, the Internet Archive and Dailymotion for the chosen event.
-3. **You see every result** with its thumbnail, source, uploader, **length** and a **direct link**, so you can open the video and check it yourself.
-   - Anything shorter than **50 minutes** (you can change this) or titled like a highlight, preview, reaction or review is hidden, so you only see possible full shows.
-   - Tick **Show hidden results** to see everything.
-4. **Choose a library** from the dropdown and **click Download** on the one you want. It's saved as `<Library folder>/<Event Name>/<Event Name>.mkv` with a poster, and Jellyfin scans the library automatically.
+**Event / PPV**
+1. Type an event however you like: `Elimination Chamber 2025`, `ec 25`, `WM 41`, `rumble 2024`.
+2. It looks the event up on Wikipedia and names it with the promotion in front, e.g. **WWE Elimination Chamber 2025**.
+3. It's saved as `<Library>/<Folder>/WWE Elimination Chamber 2025/WWE Elimination Chamber 2025.mkv`.
+
+**TV episode**
+1. Type a show (`Raw`, `SmackDown`, `Dynamite`, `Nitro`…) and pick the date it aired.
+2. It only marks videos as a match if the title has that date (written any common way) and they're long enough.
+3. It's saved as `<Library>/Raw/Season 2024/WWE Raw - 2024-03-04.mkv`.
+
+**Both**
+- Every result shows its source, uploader, **length** and a **direct link**, so you can check it first. Short clips and highlights are hidden (tick *Show hidden results* to see them).
+- **Save to**: pick a library, then a folder inside it (e.g. `Raw`, `SmackDown`, `PPVs`) or create a new one. A preview shows the exact file name before you download. Your choices are remembered.
+- No images or metadata are written; Jellyfin handles all artwork itself.
+- If the file's already there, it tells you instead of downloading again.
 
 ## Install
 
@@ -25,7 +33,7 @@ Requires **Jellyfin 12.3 or newer**.
 
 ## Setup
 1. Open **Wrestling Finder** from the Jellyfin side menu (or Dashboard → Plugins → Wrestling Finder).
-2. Pick where to save from the **Save to library** dropdown, which lists every folder of your Jellyfin libraries. The last one you used is remembered.
+2. Use a **Shows** library for weekly episodes and a **Movies** (or Home Videos) library for events, if you want Jellyfin to sort them properly.
 
 **yt-dlp** does the downloading. If it isn't installed on the server, the plugin downloads it automatically into its own data folder. It also works in the official Docker image. Sites change often, so use **Settings → Update yt-dlp** if downloads start failing. Jellyfin's own ffmpeg is used to merge video and audio.
 

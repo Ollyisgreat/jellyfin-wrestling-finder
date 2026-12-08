@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.WrestlingFinder.Services;
 
 /// <summary>
-/// Searches YouTube, the Internet Archive and Dailymotion for an event, and rates each result.
+/// Searches YouTube, the Internet Archive and Dailymotion for an event or a weekly-show episode, and rates each result.
 /// </summary>
 public class VideoSearchService
 {
@@ -47,27 +47,11 @@ public class VideoSearchService
     public async Task<List<VideoResult>> SearchAsync(string eventName, CancellationToken cancellationToken)
     {
         var config = Plugin.Instance!.Configuration;
-        var n = Math.Clamp(config.ResultsPerSource, 1, 50);
-        var tasks = new List<Task<List<VideoResult>>>();
-
-        if (config.SearchYouTube)
-        {
-            tasks.Add(Safe("YouTube", () => SearchYouTubeAsync(eventName, n, cancellationToken)));
-        }
-
-        if (config.SearchInternetArchive)
-        {
-            tasks.Add(Safe("Internet Archive", () => SearchArchiveAsync(eventName, n, cancellationToken)));
-        }
-
-        if (config.SearchDailymotion)
-        {
-            tasks.Add(Safe("Dailymotion", () => SearchDailymotionAsync(eventName, n, cancellationToken)));
-        }
-
-        var all = (await Task.WhenAll(tasks).ConfigureAwait(false)).SelectMany(x => x)
-            .GroupBy(r => r.Url, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
-            .ToList();
+        var all = await RunSourcesAsync(
+            new[] { eventName + " full show", eventName },
+            eventName,
+            new[] { eventName },
+            cancellationToken).ConfigureAwait(false);
 
         foreach (var r in all)
         {
@@ -75,6 +59,200 @@ public class VideoSearchService
         }
 
         return all.OrderByDescending(r => r.Viable).ThenByDescending(r => r.Score).ThenByDescending(r => r.DurationSeconds).ToList();
+    }
+
+    /// <summary>
+    /// Searches all enabled sources for one episode of a weekly show.
+    /// </summary>
+    /// <param name="show">Full show name, e.g. "WWE Raw".</param>
+    /// <param name="date">Air date.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>All results, ones that match the date and are long enough first.</returns>
+    public async Task<List<VideoResult>> SearchEpisodeAsync(string show, DateTime date, CancellationToken cancellationToken)
+    {
+        var config = Plugin.Instance!.Configuration;
+        var inv = CultureInfo.InvariantCulture;
+        var longDate = date.ToString("MMMM d yyyy", inv);      // March 4 2024
+        var ukDate = date.ToString("d MMMM yyyy", inv);        // 4 March 2024
+        var isoDate = date.ToString("yyyy-MM-dd", inv);        // 2024-03-04
+        var usShort = date.ToString("M/d/yy", inv);            // 3/4/24
+
+        var archiveDates = DateForms(date)
+            .Where(d => d.Contains(date.Year.ToString(inv), StringComparison.Ordinal) || d.Length >= 6)
+            .Select(d => "\"" + d.Replace("\"", string.Empty, StringComparison.Ordinal) + "\"")
+            .Distinct()
+            .Take(12);
+        var archiveQuery = $"({show}) AND ({string.Join(" OR ", archiveDates)})";
+
+        var all = await RunSourcesAsync(
+            new[] { $"{show} {longDate}", $"{show} {ukDate}", $"{show} {usShort}" },
+            archiveQuery,
+            new[] { $"{show} {longDate}", $"{show} {isoDate}" },
+            cancellationToken).ConfigureAwait(false);
+
+        foreach (var r in all)
+        {
+            RateEpisode(r, show, date, config.MinEpisodeMinutes);
+        }
+
+        return all.OrderByDescending(r => r.Viable).ThenByDescending(r => r.Score).ThenByDescending(r => r.DurationSeconds).ToList();
+    }
+
+    private async Task<List<VideoResult>> RunSourcesAsync(IEnumerable<string> youTubeQueries, string archiveQuery, IEnumerable<string> dailymotionQueries, CancellationToken ct)
+    {
+        var config = Plugin.Instance!.Configuration;
+        var n = Math.Clamp(config.ResultsPerSource, 1, 50);
+        var tasks = new List<Task<List<VideoResult>>>();
+
+        if (config.SearchYouTube)
+        {
+            tasks.Add(Safe("YouTube", () => SearchYouTubeAsync(youTubeQueries, n, ct)));
+        }
+
+        if (config.SearchInternetArchive)
+        {
+            tasks.Add(Safe("Internet Archive", () => SearchArchiveAsync(archiveQuery, n, ct)));
+        }
+
+        if (config.SearchDailymotion)
+        {
+            tasks.Add(Safe("Dailymotion", () => SearchDailymotionAsync(dailymotionQueries, n, ct)));
+        }
+
+        return (await Task.WhenAll(tasks).ConfigureAwait(false)).SelectMany(x => x)
+            .GroupBy(r => r.Url, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+            .ToList();
+    }
+
+    /// <summary>
+    /// All the ways a date might be written in a video title, lower-case.
+    /// </summary>
+    /// <param name="d">Date.</param>
+    /// <returns>Date strings.</returns>
+    internal static List<string> DateForms(DateTime d)
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var forms = new List<string>();
+        foreach (var f in new[]
+                 {
+                     "yyyy-MM-dd", "yyyy.MM.dd", "yyyy/MM/dd", "yyyy MM dd", "yyyyMMdd",
+                     "MM/dd/yyyy", "M/d/yyyy", "MM.dd.yyyy", "MM-dd-yyyy", "M.d.yyyy", "M-d-yyyy",
+                     "dd/MM/yyyy", "d/M/yyyy", "dd.MM.yyyy", "dd-MM-yyyy", "d.M.yyyy",
+                     "MM/dd/yy", "M/d/yy", "MM.dd.yy", "M.d.yy", "MM-dd-yy", "M-d-yy",
+                     "dd/MM/yy", "d/M/yy", "dd.MM.yy", "d.M.yy", "dd-MM-yy",
+                     "MMMM d yyyy", "MMM d yyyy", "d MMMM yyyy", "d MMM yyyy",
+                     "MMMM dd yyyy", "MMM dd yyyy", "dd MMMM yyyy", "dd MMM yyyy",
+                     "MMMM d", "MMM d", "d MMMM", "d MMM"
+                 })
+        {
+            forms.Add(d.ToString(f, inv).ToLowerInvariant());
+        }
+
+        // "Sept" is common for September.
+        if (d.Month == 9)
+        {
+            forms.AddRange(forms.Where(x => x.Contains("sep ", StringComparison.Ordinal)).Select(x => x.Replace("sep ", "sept ", StringComparison.Ordinal)).ToList());
+        }
+
+        return forms.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// Scores a result for a weekly-show episode: must be the right show, the right date and long enough.
+    /// </summary>
+    /// <param name="r">Result.</param>
+    /// <param name="show">Show name.</param>
+    /// <param name="date">Air date.</param>
+    /// <param name="minMinutes">Minimum length in minutes.</param>
+    internal static void RateEpisode(VideoResult r, string show, DateTime date, int minMinutes)
+    {
+        // Normalise: lower-case, "4th" -> "4", drop commas and brackets, collapse spaces.
+        var title = r.Title.ToLowerInvariant();
+        title = Regex.Replace(title, @"\b(\d{1,2})(st|nd|rd|th)\b", "$1");
+        title = Regex.Replace(title, @"[,()\[\]|]", " ");
+        title = Regex.Replace(title, @"\s+", " ");
+
+        // Ignore the promotion word when checking the show ("WWE Raw" matches "Monday Night RAW").
+        var showTokens = Regex.Matches(show.ToLowerInvariant(), @"[a-z0-9]+").Select(m => m.Value)
+            .Where(t => t.Length > 1 && t is not ("wwe" or "wwf" or "aew" or "tna" or "wcw" or "roh" or "the"))
+            .Distinct().ToList();
+        var showMatch = showTokens.Count == 0 || showTokens.All(t => Regex.IsMatch(title, @"\b" + Regex.Escape(t) + @"\b"));
+
+        var forms = DateForms(date);
+        var hasYear = title.Contains(date.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                      || Regex.IsMatch(title, @"\b" + (date.Year % 100).ToString("00", CultureInfo.InvariantCulture) + @"\b");
+
+        // Month-and-day forms without a year only count if the title has no other year in it.
+        var otherYear = Regex.Matches(title, @"\b(19|20)\d{2}\b").Any(m => m.Value != date.Year.ToString(CultureInfo.InvariantCulture));
+        var dateMatch = forms.Any(f =>
+        {
+            var hasYearInForm = Regex.IsMatch(f, @"\d{2,4}$") && f.Count(char.IsDigit) > 2 || f.Contains(date.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            if (!hasYearInForm && otherYear)
+            {
+                return false;
+            }
+
+            return Regex.IsMatch(title, @"(?<![0-9a-z])" + Regex.Escape(f) + @"(?![0-9])");
+        });
+
+        // A title with some other full date in it is a different episode.
+        var anyDate = Regex.IsMatch(title, @"\b\d{1,4}[./-]\d{1,2}[./-]\d{2,4}\b")
+                      || Regex.IsMatch(title, @"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b")
+                      || Regex.IsMatch(title, @"\b\d{1,2} (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b");
+
+        var score = 0;
+        score += showMatch ? 30 : -30;
+        score += dateMatch ? 50 : anyDate ? -50 : 0;
+        if (hasYear)
+        {
+            score += 5;
+        }
+
+        if (GoodWords.Any(w => title.Contains(w, StringComparison.Ordinal)) || title.Contains("full episode", StringComparison.Ordinal))
+        {
+            score += 15;
+        }
+
+        var bad = BadWords.FirstOrDefault(w => Regex.IsMatch(title, @"\b" + Regex.Escape(w) + @"\b"));
+        if (bad != null)
+        {
+            score -= 25;
+        }
+
+        var minutes = r.DurationSeconds / 60.0;
+        if (minutes >= minMinutes)
+        {
+            score += 10;
+        }
+
+        var notes = new List<string>();
+        if (r.DurationSeconds <= 0)
+        {
+            notes.Add("length unknown");
+        }
+        else if (minutes < minMinutes)
+        {
+            notes.Add($"only {Math.Round(minutes)} min");
+        }
+
+        if (!dateMatch)
+        {
+            notes.Add(anyDate ? "different date in title" : "date not in title");
+        }
+
+        if (!showMatch)
+        {
+            notes.Add("title doesn't mention the show");
+        }
+
+        if (bad != null)
+        {
+            notes.Add($"title says \"{bad}\"");
+        }
+
+        r.Score = score;
+        r.Viable = dateMatch && showMatch && bad == null && (r.DurationSeconds <= 0 || minutes >= minMinutes);
+        r.Note = string.Join(", ", notes);
     }
 
     /// <summary>
@@ -165,13 +343,12 @@ public class VideoSearchService
         }
     }
 
-    private async Task<List<VideoResult>> SearchYouTubeAsync(string eventName, int n, CancellationToken ct)
+    private async Task<List<VideoResult>> SearchYouTubeAsync(IEnumerable<string> queries, int n, CancellationToken ct)
     {
         var exe = await _ytDlp.GetAsync(ct).ConfigureAwait(false);
         var results = new List<VideoResult>();
 
-        // Two searches: one aimed at full shows, one plain, so we don't miss oddly-titled uploads.
-        foreach (var q in new[] { eventName + " full show", eventName })
+        foreach (var q in queries)
         {
             var (_, output) = await YtDlpLocator.RunAsync(
                 exe,
@@ -215,9 +392,9 @@ public class VideoSearchService
         return results;
     }
 
-    private static async Task<List<VideoResult>> SearchArchiveAsync(string eventName, int n, CancellationToken ct)
+    private static async Task<List<VideoResult>> SearchArchiveAsync(string archiveQuery, int n, CancellationToken ct)
     {
-        var q = $"({eventName}) AND mediatype:(movies)";
+        var q = $"({archiveQuery}) AND mediatype:(movies)";
         var url = "https://archive.org/advancedsearch.php?q=" + Uri.EscapeDataString(q)
                   + "&fl[]=identifier&fl[]=title&fl[]=creator&rows=" + n.ToString(CultureInfo.InvariantCulture) + "&output=json";
 
@@ -267,10 +444,21 @@ public class VideoSearchService
         }
     }
 
-    private static async Task<List<VideoResult>> SearchDailymotionAsync(string eventName, int n, CancellationToken ct)
+    private static async Task<List<VideoResult>> SearchDailymotionAsync(IEnumerable<string> queries, int n, CancellationToken ct)
+    {
+        var all = new List<VideoResult>();
+        foreach (var q in queries)
+        {
+            all.AddRange(await SearchDailymotionOnceAsync(q, n, ct).ConfigureAwait(false));
+        }
+
+        return all;
+    }
+
+    private static async Task<List<VideoResult>> SearchDailymotionOnceAsync(string query, int n, CancellationToken ct)
     {
         var url = "https://api.dailymotion.com/videos?fields=id,title,duration,url,owner.screenname,thumbnail_240_url&limit="
-                  + n.ToString(CultureInfo.InvariantCulture) + "&search=" + Uri.EscapeDataString(eventName);
+                  + n.ToString(CultureInfo.InvariantCulture) + "&search=" + Uri.EscapeDataString(query);
         using var stream = await Http.Client.GetStreamAsync(url, ct).ConfigureAwait(false);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
 

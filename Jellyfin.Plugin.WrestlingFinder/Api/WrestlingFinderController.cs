@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.WrestlingFinder.Services;
@@ -75,6 +76,69 @@ public class WrestlingFinderController : ControllerBase
     }
 
     /// <summary>
+    /// Works out a weekly show's full name from what was typed ("raw" → "WWE Raw").
+    /// </summary>
+    /// <param name="query">What the user typed.</param>
+    /// <returns>The show name and the list of known shows.</returns>
+    [HttpGet("ResolveShow")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<object> ResolveShow([FromQuery] string? query) =>
+        Ok(new { Name = string.IsNullOrWhiteSpace(query) ? string.Empty : ShowNames.Resolve(query), Known = ShowNames.All });
+
+    /// <summary>
+    /// Searches the video sites for one episode of a weekly show.
+    /// </summary>
+    /// <param name="show">Show name, e.g. "WWE Raw".</param>
+    /// <param name="date">Air date, yyyy-MM-dd.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Results.</returns>
+    [HttpGet("SearchEpisode")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<VideoResult>>> SearchEpisode([FromQuery] string show, [FromQuery] string date, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(show))
+        {
+            return BadRequest("Type a show name.");
+        }
+
+        if (!DateTime.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+        {
+            return BadRequest("Pick the episode's date.");
+        }
+
+        return await _search.SearchEpisodeAsync(ShowNames.Resolve(show), d, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Lists the subfolders inside a library folder.
+    /// </summary>
+    /// <param name="folder">Library folder path.</param>
+    /// <returns>Subfolder names.</returns>
+    [HttpGet("Subfolders")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<List<string>> Subfolders([FromQuery] string folder) => Ok(_downloads.GetSubfolders(folder ?? string.Empty));
+
+    /// <summary>
+    /// Shows where a download would be saved, without starting it.
+    /// </summary>
+    /// <param name="request">Request (Url not needed).</param>
+    /// <returns>The path relative to the library folder.</returns>
+    [HttpPost("Preview")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<object> Preview([FromBody] DownloadRequest request)
+    {
+        try
+        {
+            var (_, _, relative) = _downloads.PlanPath(request);
+            return Ok(new { Path = relative + ".mkv" });
+        }
+        catch (ArgumentException ex)
+        {
+            return Ok(new { Path = string.Empty, Error = ex.Message });
+        }
+    }
+
+    /// <summary>
     /// Starts downloading the chosen video.
     /// </summary>
     /// <param name="request">Request.</param>
@@ -100,7 +164,15 @@ public class WrestlingFinderController : ControllerBase
     [HttpGet("Folders")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     public ActionResult<object> Folders() =>
-        Ok(new { Folders = _downloads.GetLibraryFolders(), Default = Plugin.Instance!.Configuration.DownloadPath });
+        Ok(new
+        {
+            Folders = _downloads.GetLibraryFolders(),
+            Default = Plugin.Instance!.Configuration.DownloadPath,
+            EventFolder = Plugin.Instance.Configuration.DownloadPath,
+            EventSubfolder = Plugin.Instance.Configuration.LastEventSubfolder,
+            EpisodeFolder = Plugin.Instance.Configuration.EpisodeDownloadPath,
+            EpisodeSubfolder = Plugin.Instance.Configuration.LastEpisodeSubfolder
+        });
 
     /// <summary>
     /// Lists download jobs.

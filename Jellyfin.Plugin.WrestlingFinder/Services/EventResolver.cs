@@ -107,6 +107,8 @@ public class EventResolver
         }
 
         results = results.GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).Take(8).ToList();
+        await AddPromotionsAsync(results, cancellationToken).ConfigureAwait(false);
+        results = results.GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
         // Always let the user use exactly what they typed.
         var own = ToTitleCase(expanded);
@@ -116,6 +118,110 @@ public class EventResolver
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Reads the first sentences of each Wikipedia page, uses them as the description and puts the
+    /// promotion in front of the name: "Elimination Chamber 2025" becomes "WWE Elimination Chamber 2025".
+    /// </summary>
+    private async Task AddPromotionsAsync(List<EventCandidate> candidates, CancellationToken cancellationToken)
+    {
+        var titles = candidates.Where(c => c.WikiTitle.Length > 0).Select(c => c.WikiTitle).Distinct().ToList();
+        if (titles.Count == 0)
+        {
+            return;
+        }
+
+        var extracts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var url = "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&exsentences=3&exlimit=20&redirects=1&format=json&titles="
+                      + Uri.EscapeDataString(string.Join('|', titles));
+            using var stream = await Http.Client.GetStreamAsync(url, cancellationToken).ConfigureAwait(false);
+            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (var page in doc.RootElement.GetProperty("query").GetProperty("pages").EnumerateObject())
+            {
+                if (page.Value.TryGetProperty("title", out var t) && page.Value.TryGetProperty("extract", out var e))
+                {
+                    extracts[t.GetString() ?? string.Empty] = e.GetString() ?? string.Empty;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Wikipedia extract lookup failed");
+        }
+
+        foreach (var c in candidates)
+        {
+            var text = extracts.TryGetValue(c.WikiTitle, out var intro) && intro.Length > 0 ? intro : c.Description;
+            if (extracts.ContainsKey(c.WikiTitle))
+            {
+                c.Description = text.Length > 300 ? text[..300] + "…" : text;
+            }
+
+            c.Promotion = DetectPromotion(text);
+            if (c.Promotion.Length > 0 && !c.Name.StartsWith(c.Promotion + " ", StringComparison.OrdinalIgnoreCase))
+            {
+                c.Name = c.Promotion + " " + c.Name;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds which promotion ran an event from its Wikipedia intro.
+    /// </summary>
+    /// <param name="text">Intro text.</param>
+    /// <returns>Short promotion name (WWE, AEW, …) or empty.</returns>
+    internal static string DetectPromotion(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var names = new (string Pattern, string Short)[]
+        {
+            (@"World Wrestling Federation|\bWWF\b", "WWF"),
+            (@"World Wrestling Entertainment|\bWWE\b", "WWE"),
+            (@"All Elite Wrestling|\bAEW\b", "AEW"),
+            (@"Total Nonstop Action|\bTNA\b", "TNA"),
+            (@"Impact Wrestling", "Impact"),
+            (@"Ring of Honor|\bROH\b", "ROH"),
+            (@"New Japan Pro-Wrestling|\bNJPW\b", "NJPW"),
+            (@"World Championship Wrestling|\bWCW\b", "WCW"),
+            (@"Extreme Championship Wrestling|\bECW\b", "ECW"),
+            (@"National Wrestling Alliance|\bNWA\b", "NWA"),
+            (@"Pro Wrestling Guerrilla|\bPWG\b", "PWG"),
+            (@"Game Changer Wrestling|\bGCW\b", "GCW"),
+            (@"Major League Wrestling|\bMLW\b", "MLW")
+        };
+
+        // Prefer the promotion named right after "produced/promoted/held by".
+        var by = Regex.Match(text, @"(?:produced|promoted|held|presented|organi[sz]ed) by (?:the )?(?:American |Japanese )?(?:professional wrestling )?(?:promotion )?([^.,;]{2,60})", RegexOptions.IgnoreCase);
+        if (by.Success)
+        {
+            foreach (var (pattern, shortName) in names)
+            {
+                if (Regex.IsMatch(by.Groups[1].Value, pattern))
+                {
+                    return shortName;
+                }
+            }
+        }
+
+        // Otherwise whichever promotion is mentioned first.
+        var best = (Index: int.MaxValue, Name: string.Empty);
+        foreach (var (pattern, shortName) in names)
+        {
+            var m = Regex.Match(text, pattern);
+            if (m.Success && m.Index < best.Index)
+            {
+                best = (m.Index, shortName);
+            }
+        }
+
+        return best.Name;
     }
 
     /// <summary>

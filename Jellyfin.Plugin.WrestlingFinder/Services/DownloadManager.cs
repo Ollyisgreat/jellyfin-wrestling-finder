@@ -72,6 +72,64 @@ public class DownloadManager
             .ToList();
 
     /// <summary>
+    /// Lists the subfolders inside a library folder (e.g. "Raw", "SmackDown", "PPVs").
+    /// </summary>
+    /// <param name="folder">Library folder.</param>
+    /// <returns>Subfolder names, sorted.</returns>
+    public List<string> GetSubfolders(string folder)
+    {
+        if (!IsLibraryFolder(folder) || !Directory.Exists(folder))
+        {
+            return new List<string>();
+        }
+
+        return Directory.EnumerateDirectories(folder)
+            .Select(Path.GetFileName)
+            .Where(n => !string.IsNullOrEmpty(n) && !n!.StartsWith('.') && !n.StartsWith('@') && !n.StartsWith('#')
+                        && !n.Equals("Season", StringComparison.OrdinalIgnoreCase)
+                        && !Regex.IsMatch(n, @"^(Season \d+|Specials|extras|trailers)$", RegexOptions.IgnoreCase))
+            .Select(n => n!)
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Works out the folder and file name a request will be saved as.
+    /// </summary>
+    /// <param name="request">Request.</param>
+    /// <returns>Output folder, file name without extension, and the path relative to the library folder.</returns>
+    public (string Folder, string BaseName, string Relative) PlanPath(DownloadRequest request)
+    {
+        var library = (request.Folder ?? string.Empty).Trim();
+        var sub = SafeFolderName(request.Subfolder);
+        var episode = string.Equals(request.Mode, "episode", StringComparison.OrdinalIgnoreCase);
+
+        if (episode)
+        {
+            if (!DateTime.TryParseExact(request.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                throw new ArgumentException("Pick the episode's date.");
+            }
+
+            var show = SafeName(string.IsNullOrWhiteSpace(request.Name) ? "Wrestling" : request.Name);
+
+            // Library/Raw/Season 2024/WWE Raw - 2024-03-04.mkv
+            var showFolder = sub.Length > 0 ? sub : show;
+            var season = "Season " + date.Year.ToString(CultureInfo.InvariantCulture);
+            var baseName = show + " - " + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return (Path.Combine(library, showFolder, season), baseName, $"{showFolder}/{season}/{baseName}");
+        }
+        else
+        {
+            // Library/PPVs/WWE Elimination Chamber 2025/WWE Elimination Chamber 2025.mkv
+            var name = SafeName(string.IsNullOrWhiteSpace(request.Name) ? "Wrestling Event" : request.Name);
+            var folder = sub.Length > 0 ? Path.Combine(library, sub, name) : Path.Combine(library, name);
+            var rel = (sub.Length > 0 ? sub + "/" : string.Empty) + name + "/" + name;
+            return (folder, name, rel);
+        }
+    }
+
+    /// <summary>
     /// Queues a download.
     /// </summary>
     /// <param name="request">Request.</param>
@@ -79,23 +137,15 @@ public class DownloadManager
     public DownloadJob Start(DownloadRequest request)
     {
         var config = Plugin.Instance!.Configuration;
-        var folder = string.IsNullOrWhiteSpace(request.Folder) ? config.DownloadPath : request.Folder.Trim();
-        if (string.IsNullOrWhiteSpace(folder))
+        if (string.IsNullOrWhiteSpace(request.Folder))
         {
             throw new InvalidOperationException("Choose a library folder to save into.");
         }
 
-        if (!string.Equals(folder, config.DownloadPath, StringComparison.Ordinal)
-            && !GetLibraryFolders().Any(f => string.Equals(f.Path, folder, StringComparison.Ordinal)))
+        request.Folder = request.Folder.Trim();
+        if (!IsLibraryFolder(request.Folder))
         {
             throw new ArgumentException("That folder isn't one of your Jellyfin library folders.");
-        }
-
-        // Remember the choice so it's pre-selected next time.
-        if (!string.Equals(folder, config.DownloadPath, StringComparison.Ordinal))
-        {
-            config.DownloadPath = folder;
-            Plugin.Instance.SaveConfiguration();
         }
 
         if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
@@ -103,13 +153,46 @@ public class DownloadManager
             throw new ArgumentException("Invalid video URL.");
         }
 
-        var name = SafeName(string.IsNullOrWhiteSpace(request.EventName) ? "Wrestling Event" : request.EventName);
+        var (outputFolder, baseName, relative) = PlanPath(request);
+
+        if (FindExisting(outputFolder, baseName) is { } existing)
+        {
+            throw new InvalidOperationException("Already in your library: " + existing);
+        }
+
+        if (_jobs.Values.Any(j => j.Status is "Queued" or "Downloading"
+                                  && string.Equals(j.OutputFolder, outputFolder, StringComparison.Ordinal)
+                                  && string.Equals(j.BaseName, baseName, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException("That's already downloading.");
+        }
+
+        // Remember the choices so they're pre-selected next time.
+        var sub = SafeFolderName(request.Subfolder);
+        if (string.Equals(request.Mode, "episode", StringComparison.OrdinalIgnoreCase))
+        {
+            request.Mode = "episode";
+            config.EpisodeDownloadPath = request.Folder;
+            config.LastEpisodeSubfolder = sub;
+        }
+        else
+        {
+            request.Mode = "event";
+            config.DownloadPath = request.Folder;
+            config.LastEventSubfolder = sub;
+        }
+
+        Plugin.Instance.SaveConfiguration();
+
         var job = new DownloadJob
         {
-            EventName = name,
+            EventName = baseName,
+            BaseName = baseName,
+            Target = relative,
             Url = request.Url,
-            OutputFolder = Path.Combine(folder, name),
-            Folder = folder
+            OutputFolder = outputFolder,
+            Folder = request.Folder,
+            Request = request
         };
         _jobs[job.Id] = job;
 
@@ -117,15 +200,33 @@ public class DownloadManager
         return job;
     }
 
+    private bool IsLibraryFolder(string folder) =>
+        GetLibraryFolders().Any(f => string.Equals(f.Path.TrimEnd('/', '\\'), folder.Trim().TrimEnd('/', '\\'), StringComparison.Ordinal));
+
+    private static readonly string[] VideoExtensions = { ".mkv", ".mp4", ".webm", ".avi", ".m4v", ".mov", ".ts", ".flv", ".wmv", ".mpg", ".mpeg" };
+
+    private static string? FindExisting(string folder, string baseName)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        return Directory.EnumerateFiles(folder, baseName + ".*")
+            .FirstOrDefault(f => VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)
+                                 && string.Equals(Path.GetFileNameWithoutExtension(f), baseName, StringComparison.Ordinal));
+    }
+
     private async Task RunAsync(DownloadJob job)
     {
         await _concurrency.WaitAsync().ConfigureAwait(false);
+        var createdFolders = new List<string>();
         try
         {
             var config = Plugin.Instance!.Configuration;
             job.Status = "Downloading";
             job.Message = "Starting…";
-            Directory.CreateDirectory(job.OutputFolder);
+            createdFolders = CreateFolders(job.OutputFolder);
 
             var exe = await _ytDlp.GetAsync(CancellationToken.None).ConfigureAwait(false);
             job.Message = "Checking for yt-dlp updates…";
@@ -151,7 +252,10 @@ public class DownloadManager
             {
                 "--newline",
                 "--no-part",
-                "-o", Path.Combine(job.OutputFolder, job.EventName + ".%(ext)s"),
+                "-o", Path.Combine(job.OutputFolder, job.BaseName + ".%(ext)s"),
+                "--no-write-thumbnail",
+                "--no-embed-thumbnail",
+                "--no-embed-metadata",
             });
 
             if (ffmpeg != null)
@@ -167,8 +271,6 @@ public class DownloadManager
                 {
                     "-f", $"bv*[height<={h}]+ba/b[height<={h}]/bv*+ba/b",
                     "--merge-output-format", "mkv",
-                    "--write-thumbnail", "--convert-thumbnails", "jpg",
-                    "-o", "thumbnail:" + Path.Combine(job.OutputFolder, "poster.%(ext)s"),
                 });
             }
             else
@@ -177,8 +279,6 @@ public class DownloadManager
                 args.AddRange(new[]
                 {
                     "-f", $"b[height<={h}][acodec!=none][vcodec!=none]/b[acodec!=none][vcodec!=none]/b",
-                    "--write-thumbnail",
-                    "-o", "thumbnail:" + Path.Combine(job.OutputFolder, "poster.%(ext)s"),
                 });
             }
 
@@ -238,12 +338,13 @@ public class DownloadManager
                         : "YouTube is still blocking your server. Your cookies may have expired. Export fresh ones into Settings → YouTube cookies, then tap Retry.";
                 }
                 _logger.LogError("Download failed for {Url}: {Output}", job.Url, output);
+                CleanUp(job, createdFolders);
                 return;
             }
 
             job.Progress = 100;
             job.Status = "Completed";
-            job.Message = "Saved to " + job.OutputFolder;
+            job.Message = "Saved as " + (FindExisting(job.OutputFolder, job.BaseName) ?? job.Target);
 
             if (config.ScanLibraryAfterDownload)
             {
@@ -255,6 +356,7 @@ public class DownloadManager
             job.Status = "Failed";
             job.Message = ex.Message;
             _logger.LogError(ex, "Download failed for {Url}", job.Url);
+            CleanUp(job, createdFolders);
         }
         finally
         {
@@ -266,11 +368,84 @@ public class DownloadManager
         output.Contains("not a bot", StringComparison.OrdinalIgnoreCase)
         || output.Contains("Sign in to confirm", StringComparison.OrdinalIgnoreCase);
 
-    private static string SafeName(string name)
+    /// <summary>
+    /// Creates a folder and any missing parents; returns the ones it created (deepest first) so they can be removed on failure.
+    /// </summary>
+    private static List<string> CreateFolders(string folder)
     {
-        var invalid = Path.GetInvalidFileNameChars().Concat(new[] { ':', '*', '?', '"', '<', '>', '|', '/', '\\' }).ToHashSet();
-        var clean = new string(name.Select(c => invalid.Contains(c) ? ' ' : c).ToArray());
-        clean = Regex.Replace(clean, @"\s+", " ").Trim().TrimEnd('.');
-        return clean.Length == 0 ? "Wrestling Event" : clean;
+        var created = new List<string>();
+        var current = folder;
+        while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
+        {
+            created.Add(current);
+            current = Path.GetDirectoryName(current);
+        }
+
+        Directory.CreateDirectory(folder);
+        return created;
+    }
+
+    /// <summary>
+    /// After a failed download, removes the half-downloaded files and any folders this job created.
+    /// </summary>
+    private void CleanUp(DownloadJob job, List<string> createdFolders)
+    {
+        try
+        {
+            if (Directory.Exists(job.OutputFolder))
+            {
+                foreach (var f in Directory.EnumerateFiles(job.OutputFolder, job.BaseName + ".*"))
+                {
+                    File.Delete(f);
+                }
+            }
+
+            foreach (var dir in createdFolders)
+            {
+                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                {
+                    Directory.Delete(dir);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not clean up after failed download of {Name}", job.BaseName);
+        }
+    }
+
+    /// <summary>
+    /// Makes a name safe for a file or folder on any OS while keeping it readable:
+    /// "NXT TakeOver: Brooklyn" becomes "NXT TakeOver - Brooklyn".
+    /// </summary>
+    /// <param name="name">Name.</param>
+    /// <returns>Safe name.</returns>
+    internal static string SafeName(string name)
+    {
+        var s = name.Trim();
+        s = Regex.Replace(s, @"\s*:\s*", " - ");
+        s = Regex.Replace(s, @"\s*[/\\|]\s*", " - ");
+        s = s.Replace('"', '\'').Replace("?", string.Empty, StringComparison.Ordinal).Replace("*", string.Empty, StringComparison.Ordinal)
+             .Replace("<", string.Empty, StringComparison.Ordinal).Replace(">", string.Empty, StringComparison.Ordinal);
+        s = new string(s.Where(c => !char.IsControl(c)).ToArray());
+        s = Regex.Replace(s, @"\s+", " ");
+        s = Regex.Replace(s, @"( - )+", " - ").Trim().Trim('-').Trim().TrimEnd('.').Trim();
+        return s.Length == 0 ? "Wrestling" : s;
+    }
+
+    private static string SafeFolderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return string.Empty;
+        }
+
+        var s = SafeName(name);
+        if (s is "." or "..")
+        {
+            throw new ArgumentException("That folder name isn't allowed.");
+        }
+
+        return s;
     }
 }

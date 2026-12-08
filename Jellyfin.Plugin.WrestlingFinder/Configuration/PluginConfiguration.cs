@@ -8,9 +8,29 @@ namespace Jellyfin.Plugin.WrestlingFinder.Configuration;
 public class PluginConfiguration : BasePluginConfiguration
 {
     /// <summary>
-    /// Gets or sets the folder downloads are saved into. Add this folder as a Jellyfin library.
+    /// Gets or sets the library folder events (PPVs) were last saved into.
     /// </summary>
     public string DownloadPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the subfolder (inside the library folder) events were last saved into, e.g. "PPVs".
+    /// </summary>
+    public string LastEventSubfolder { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the library folder TV episodes were last saved into.
+    /// </summary>
+    public string EpisodeDownloadPath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the subfolder TV episodes were last saved into, e.g. "Raw".
+    /// </summary>
+    public string LastEpisodeSubfolder { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the minimum length (minutes) for a result to count as a full TV episode.
+    /// </summary>
+    public int MinEpisodeMinutes { get; set; } = 40;
 
     /// <summary>
     /// Gets or sets the path to yt-dlp. Leave empty to use yt-dlp from PATH, or auto-download it.

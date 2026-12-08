@@ -97,8 +97,8 @@ jobs:
 
           WF_ZIP="wrestling-finder_$VERSION.zip"
           WF_NAME="Wrestling Finder"
-          WF_OVERVIEW="Find and download wrestling events"
-          WF_DESC="Type a wrestling event, find its proper name, search YouTube / Internet Archive / Dailymotion and download your pick into Jellyfin."
+          WF_OVERVIEW="Find and download wrestling events and TV episodes"
+          WF_DESC="Type a wrestling event or a show and air date, find the full video on YouTube / Internet Archive / Dailymotion and download your pick into a library folder of your choice."
           package out Jellyfin.Plugin.WrestlingFinder.dll "$WF_ZIP" "$PLUGIN_GUID" "$WF_NAME" "$WF_OVERVIEW" "$WF_DESC" "$TARGET_ABI"
 
           UDL_ZIP="url-downloader_$VERSION.zip"
