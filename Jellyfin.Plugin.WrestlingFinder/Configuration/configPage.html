@@ -33,7 +33,13 @@
         #WrestlingFinderPage .wf-job { padding: .6em 0; border-top: 1px solid rgba(255,255,255,.1); }
         #WrestlingFinderPage .wf-status { opacity: .8; margin: .8em 0; }
         #WrestlingFinderPage .wf-hidden { display: none !important; }
-        #WrestlingFinderPage input[type=date] { color-scheme: dark; }
+        #WrestlingFinderPage input[type=date], #WrestlingFinderPage input[type=month] { color-scheme: dark; }
+        #WrestlingFinderPage .wf-range { display: flex; gap: .4em; margin-bottom: .8em; flex-wrap: wrap; }
+        #WrestlingFinderPage .wf-ep { display: flex; gap: .8em; padding: .7em 0; border-top: 1px solid rgba(255,255,255,.1); align-items: flex-start; }
+        #WrestlingFinderPage .wf-ep input[type=checkbox] { width: 1.3em; height: 1.3em; margin-top: .2em; flex-shrink: 0; accent-color: #00a4dc; }
+        #WrestlingFinderPage .wf-ep .wf-info { flex: 1; min-width: 0; }
+        #WrestlingFinderPage .wf-ep select { max-width: 100%; width: 100%; margin-top: .35em; background: #292929; color: inherit; border: 1px solid rgba(255,255,255,.2); border-radius: 4px; padding: .35em; font: inherit; font-size: .9em; }
+        #WrestlingFinderPage .wf-ok { color: #81c784; }
         @media (max-width: 600px) { #WrestlingFinderPage .wf-result { flex-wrap: wrap; } #WrestlingFinderPage .wf-result img { width: 110px; height: 62px; } }
     </style>
 
@@ -60,15 +66,26 @@
                 </form>
 
                 <form id="wfEpisodeForm" class="wf-hidden">
+                    <div class="wf-range">
+                        <button type="button" class="wf-chip selected" data-range="day">One date</button>
+                        <button type="button" class="wf-chip" data-range="month">A month</button>
+                        <button type="button" class="wf-chip" data-range="year">A whole year</button>
+                    </div>
                     <div class="wf-row">
                         <div class="inputContainer">
                             <input is="emby-input" type="text" id="wfShow" label="Show (e.g. Raw, SmackDown, Dynamite, Nitro)" autocomplete="off" list="wfShowList" />
                             <datalist id="wfShowList"></datalist>
                         </div>
-                        <div class="inputContainer" style="max-width:220px">
+                        <div class="inputContainer wf-r-day" style="max-width:220px">
                             <input is="emby-input" type="date" id="wfDate" label="Date it aired" />
                         </div>
-                        <button is="emby-button" type="submit" class="raised button-submit"><span>Find episode</span></button>
+                        <div class="inputContainer wf-r-month wf-hidden" style="max-width:220px">
+                            <input is="emby-input" type="month" id="wfMonth" label="Month" />
+                        </div>
+                        <div class="inputContainer wf-r-year wf-hidden" style="max-width:140px">
+                            <input is="emby-input" type="number" id="wfYear" label="Year" min="1980" />
+                        </div>
+                        <button is="emby-button" type="submit" class="raised button-submit"><span id="wfEpisodeBtn">Find episode</span></button>
                     </div>
                     <div id="wfShowResolved" class="wf-desc"></div>
                 </form>
@@ -107,6 +124,20 @@
                     </label>
                 </div>
                 <div id="wfResults"></div>
+            </div>
+
+            <!-- 3b. Many episodes -->
+            <div class="wf-card wf-hidden" id="wfBatchCard">
+                <h3 style="margin-top:0" id="wfBatchTitle">Episodes</h3>
+                <div class="wf-meta" id="wfBatchInfo"></div>
+                <div class="wf-bar"><div id="wfBatchBar" style="width:0%"></div></div>
+                <div class="wf-row" style="margin-top:.8em">
+                    <button is="emby-button" type="button" id="wfBatchStop" class="raised"><span>Stop searching</span></button>
+                    <button is="emby-button" type="button" id="wfBatchAll" class="raised"><span>Tick all found</span></button>
+                    <button is="emby-button" type="button" id="wfBatchNone" class="raised"><span>Untick all</span></button>
+                    <button is="emby-button" type="button" id="wfBatchDownload" class="raised button-submit"><span id="wfBatchDownloadLabel">Download ticked</span></button>
+                </div>
+                <div id="wfBatchList"></div>
             </div>
 
             <!-- Downloads -->
@@ -179,7 +210,11 @@
                 remembered: {},
                 event: { name: '' },
                 episode: { show: '', date: '' },
-                results: []
+                range: 'day',
+                results: [],
+                batch: null,
+                batchRows: {},
+                batchTimer: null
             };
             var pollTimer = null;
             var previewTimer = null;
@@ -230,6 +265,7 @@
                 $('#wfEpisodeForm').classList.toggle('wf-hidden', mode !== 'episode');
                 $('#wfSaveCard').classList.add('wf-hidden');
                 $('#wfResultsCard').classList.add('wf-hidden');
+                $('#wfBatchCard').classList.add('wf-hidden');
                 state.results = [];
             }
 
@@ -271,22 +307,201 @@
             }
 
             // ---------- Episodes ----------
+            // One date / a month / a whole year
+            page.querySelectorAll('[data-range]').forEach(function (b) {
+                b.addEventListener('click', function () { setRange(b.getAttribute('data-range')); });
+            });
+            function setRange(r) {
+                state.range = r;
+                page.querySelectorAll('[data-range]').forEach(function (b) { b.classList.toggle('selected', b.getAttribute('data-range') === r); });
+                ['day', 'month', 'year'].forEach(function (k) {
+                    page.querySelectorAll('.wf-r-' + k).forEach(function (el) { el.classList.toggle('wf-hidden', k !== r); });
+                });
+                $('#wfEpisodeBtn').textContent = r === 'day' ? 'Find episode' : 'Find episodes';
+                if (r === 'year' && !$('#wfYear').value) $('#wfYear').value = new Date().getFullYear();
+            }
+
             $('#wfEpisodeForm').addEventListener('submit', function (ev) {
                 ev.preventDefault();
                 var show = $('#wfShow').value.trim();
-                var date = $('#wfDate').value;
                 if (!show) { Dashboard.alert('Type a show name.'); return false; }
-                if (!date) { Dashboard.alert('Pick the date it aired.'); return false; }
-                apiGet('WrestlingFinder/ResolveShow', { query: show }).then(function (r) {
-                    var name = r.Name || show;
-                    state.episode.show = name;
-                    state.episode.date = date;
-                    $('#wfShowResolved').textContent = name + ' · ' + fmtDate(date);
-                    $('#wfName').value = name;
-                    showSaveCard();
-                    search('WrestlingFinder/SearchEpisode', { show: name, date: date }, name + ' on ' + fmtDate(date));
-                });
+                if (state.range === 'day') {
+                    var date = $('#wfDate').value;
+                    if (!date) { Dashboard.alert('Pick the date it aired.'); return false; }
+                    apiGet('WrestlingFinder/ResolveShow', { query: show }).then(function (r) {
+                        var name = r.Name || show;
+                        state.episode.show = name;
+                        state.episode.date = date;
+                        $('#wfShowResolved').textContent = name + ' · ' + fmtDate(date);
+                        $('#wfName').value = name;
+                        $('#wfBatchCard').classList.add('wf-hidden');
+                        showSaveCard();
+                        search('WrestlingFinder/SearchEpisode', { show: name, date: date }, name + ' on ' + fmtDate(date));
+                    });
+                } else {
+                    var year, month = 0;
+                    if (state.range === 'month') {
+                        var m = $('#wfMonth').value; // yyyy-MM
+                        if (!/^\d{4}-\d{2}$/.test(m)) { Dashboard.alert('Pick a month.'); return false; }
+                        year = +m.slice(0, 4); month = +m.slice(5, 7);
+                    } else {
+                        year = parseInt($('#wfYear').value, 10);
+                        if (!year) { Dashboard.alert('Type a year.'); return false; }
+                    }
+                    startBatch(show, year, month);
+                }
                 return false;
+            });
+
+            // ---------- Many episodes ----------
+            function startBatch(show, year, month) {
+                stopBatchPolling();
+                $('#wfResultsCard').classList.add('wf-hidden');
+                $('#wfBatchCard').classList.remove('wf-hidden');
+                $('#wfBatchTitle').textContent = 'Looking up episodes…';
+                $('#wfBatchInfo').textContent = '';
+                $('#wfBatchList').innerHTML = '';
+                $('#wfBatchBar').style.width = '0%';
+                state.batchRows = {};
+                apiPost('WrestlingFinder/BatchSearch', { Show: show, Year: year, Month: month }).then(function (b) {
+                    state.batch = b;
+                    state.episode.show = b.Show;
+                    state.episode.date = b.Episodes.length ? b.Episodes[0].Date : '';
+                    $('#wfShowResolved').textContent = b.Show + ' · ' + b.Label + ' · ' + b.Total + ' episode' + (b.Total === 1 ? '' : 's');
+                    $('#wfName').value = b.Show;
+                    showSaveCard();
+                    renderBatch(b);
+                    state.batchTimer = setInterval(pollBatch, 2500);
+                }).catch(function (e) {
+                    errText(e).then(function (t) {
+                        $('#wfBatchTitle').textContent = 'Episodes';
+                        $('#wfBatchInfo').innerHTML = '<span class="wf-warn">' + esc(t) + '</span>';
+                    });
+                });
+            }
+
+            function pollBatch() {
+                if (!state.batch) return;
+                apiGet('WrestlingFinder/BatchSearch/' + state.batch.Id).then(function (b) {
+                    state.batch = b;
+                    renderBatch(b);
+                    if (b.Status !== 'Searching') stopBatchPolling();
+                }).catch(function () { });
+            }
+            function stopBatchPolling() {
+                if (state.batchTimer) clearInterval(state.batchTimer);
+                state.batchTimer = null;
+            }
+
+            function renderBatch(b) {
+                var found = b.Episodes.filter(function (e) { return e.Status === 'Found'; }).length;
+                $('#wfBatchTitle').textContent = b.Show + ' · ' + b.Label;
+                $('#wfBatchInfo').textContent = (b.Status === 'Searching' ? 'Searching ' + b.Done + ' of ' + b.Total : b.Status + ': searched ' + b.Done + ' of ' + b.Total) +
+                    ' · ' + found + ' found · dates from ' + b.DateSource;
+                $('#wfBatchBar').style.width = (b.Total ? Math.round(100 * b.Done / b.Total) : 0) + '%';
+                $('#wfBatchStop').classList.toggle('wf-hidden', b.Status !== 'Searching');
+
+                var list = $('#wfBatchList');
+                b.Episodes.forEach(function (ep) {
+                    var row = state.batchRows[ep.Date];
+                    if (!row) {
+                        var el = document.createElement('div');
+                        el.className = 'wf-ep';
+                        list.appendChild(el);
+                        row = state.batchRows[ep.Date] = { el: el, status: null, checked: false, pick: -1, ep: ep, note: '' };
+                    }
+                    row.ep = ep;
+                    if (row.status === ep.Status) return; // keep the user's ticks and picks
+                    row.status = ep.Status;
+                    if (ep.Status === 'Found' && row.pick < 0) { row.pick = ep.Best; row.checked = true; }
+                    if (ep.Status !== 'Found' && ep.Results.length && row.pick < 0) row.pick = 0;
+                    drawRow(row);
+                });
+                updateBatchCount();
+            }
+
+            function drawRow(row) {
+                var ep = row.ep;
+                var statusClass = ep.Status === 'Found' ? 'wf-ok' : (ep.Status === 'Not found' || ep.Status === 'Error') ? 'wf-warn' : '';
+                var html = '<input type="checkbox" class="wf-ep-check"' + (row.checked ? ' checked' : '') + (ep.Results.length ? '' : ' disabled') + '>' +
+                    '<div class="wf-info"><strong>' + esc(fmtDate(ep.Date)) + '</strong>' +
+                    (ep.Title ? ' · <span style="opacity:.8">' + esc(ep.Title) + '</span>' : '') +
+                    ' · <span class="' + statusClass + '">' + esc(ep.Status === 'Not found' && ep.Results.length ? 'No sure match' : ep.Status) + '</span>' +
+                    (row.note ? ' · <span class="wf-warn">' + esc(row.note) + '</span>' : '');
+                if (ep.Results.length) {
+                    html += '<select class="wf-ep-pick">' + ep.Results.map(function (r, i) {
+                        return '<option value="' + i + '"' + (i === row.pick ? ' selected' : '') + '>' +
+                            esc((r.Viable ? '✓ ' : '') + fmtDuration(r.DurationSeconds) + ' · ' + r.Source + ' · ' + r.Title) + '</option>';
+                    }).join('') + '</select>';
+                    var cur = ep.Results[row.pick >= 0 ? row.pick : 0];
+                    html += '<div class="wf-meta"><a class="wf-link wf-ep-open" href="' + esc(safeUrl(cur.Url)) + '" target="_blank" rel="noopener">Open video</a>' +
+                        (cur.Note ? ' · <span class="wf-warn">' + esc(cur.Note) + '</span>' : '') + '</div>';
+                } else if (ep.Message) {
+                    html += '<div class="wf-meta wf-warn">' + esc(ep.Message) + '</div>';
+                }
+                html += '</div>';
+                row.el.innerHTML = html;
+                var check = row.el.querySelector('.wf-ep-check');
+                check.addEventListener('change', function () { row.checked = check.checked; updateBatchCount(); });
+                var pick = row.el.querySelector('.wf-ep-pick');
+                if (pick) pick.addEventListener('change', function () { row.pick = +pick.value; row.checked = true; drawRow(row); updateBatchCount(); });
+            }
+
+            function updateBatchCount() {
+                var n = Object.keys(state.batchRows).filter(function (k) { return state.batchRows[k].checked; }).length;
+                $('#wfBatchDownloadLabel').textContent = 'Download ticked (' + n + ')';
+            }
+
+            $('#wfBatchStop').addEventListener('click', function () {
+                if (state.batch) apiPost('WrestlingFinder/BatchSearch/' + state.batch.Id + '/Stop').then(pollBatch);
+            });
+            $('#wfBatchAll').addEventListener('click', function () {
+                Object.keys(state.batchRows).forEach(function (k) {
+                    var row = state.batchRows[k];
+                    if (row.ep.Status === 'Found') { row.checked = true; if (row.pick < 0) row.pick = row.ep.Best; drawRow(row); }
+                });
+                updateBatchCount();
+            });
+            $('#wfBatchNone').addEventListener('click', function () {
+                Object.keys(state.batchRows).forEach(function (k) { state.batchRows[k].checked = false; drawRow(state.batchRows[k]); });
+                updateBatchCount();
+            });
+
+            $('#wfBatchDownload').addEventListener('click', function () {
+                var rows = Object.keys(state.batchRows).map(function (k) { return state.batchRows[k]; })
+                    .filter(function (r) { return r.checked && r.ep.Results.length; })
+                    .sort(function (a, b) { return a.ep.Date < b.ep.Date ? -1 : 1; });
+                if (!rows.length) { Dashboard.alert('Tick the episodes you want first.'); return; }
+                var base = currentRequest('');
+                if (!base.Folder) { Dashboard.alert('Pick a library to save into.'); return; }
+                if ($('#wfSub').value === NEW_SUB && !base.Subfolder) { Dashboard.alert('Type a name for the new folder.'); return; }
+                if (!base.Name) { Dashboard.alert('Type the show name.'); return; }
+                var btn = $('#wfBatchDownload');
+                btn.disabled = true;
+                var queued = 0, skipped = 0, failed = 0;
+                (function next(i) {
+                    if (i >= rows.length) {
+                        btn.disabled = false;
+                        state.remembered.EpisodeFolder = base.Folder; state.remembered.EpisodeSubfolder = base.Subfolder;
+                        refreshJobs();
+                        Dashboard.alert(queued + ' queued' + (skipped ? ', ' + skipped + ' already in your library' : '') + (failed ? ', ' + failed + ' failed (see notes)' : '') + '.');
+                        return;
+                    }
+                    var row = rows[i];
+                    var pickIdx = row.pick >= 0 ? row.pick : 0;
+                    var req = {
+                        Url: row.ep.Results[pickIdx].Url, Mode: 'episode', Name: base.Name,
+                        Date: row.ep.Date, Folder: base.Folder, Subfolder: base.Subfolder
+                    };
+                    apiPost('WrestlingFinder/Download', req).then(function () {
+                        queued++; row.checked = false; row.note = 'queued';
+                    }).catch(function (e) {
+                        return errText(e).then(function (t) {
+                            if (/already/i.test(t)) { skipped++; row.checked = false; row.note = 'already in library'; }
+                            else { failed++; row.note = t; }
+                        });
+                    }).then(function () { drawRow(row); updateBatchCount(); next(i + 1); });
+                })(0);
             });
 
             function loadShowList() {
@@ -525,6 +740,7 @@
             page.addEventListener('pagehide', function () {
                 if (pollTimer) clearInterval(pollTimer);
                 pollTimer = null;
+                stopBatchPolling();
             });
         })();
     </script>

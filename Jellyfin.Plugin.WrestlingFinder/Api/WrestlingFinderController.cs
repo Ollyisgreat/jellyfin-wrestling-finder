@@ -23,6 +23,7 @@ public class WrestlingFinderController : ControllerBase
     private readonly VideoSearchService _search;
     private readonly DownloadManager _downloads;
     private readonly YtDlpLocator _ytDlp;
+    private readonly BatchSearchManager _batches;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WrestlingFinderController"/> class.
@@ -31,8 +32,10 @@ public class WrestlingFinderController : ControllerBase
     /// <param name="search">Video search.</param>
     /// <param name="downloads">Download manager.</param>
     /// <param name="ytDlp">yt-dlp locator.</param>
-    public WrestlingFinderController(EventResolver resolver, VideoSearchService search, DownloadManager downloads, YtDlpLocator ytDlp)
+    /// <param name="batches">Batch search manager.</param>
+    public WrestlingFinderController(EventResolver resolver, VideoSearchService search, DownloadManager downloads, YtDlpLocator ytDlp, BatchSearchManager batches)
     {
+        _batches = batches;
         _resolver = resolver;
         _search = search;
         _downloads = downloads;
@@ -107,6 +110,52 @@ public class WrestlingFinderController : ControllerBase
         }
 
         return await _search.SearchEpisodeAsync(ShowNames.Resolve(show), d, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Starts finding every episode of a show in a year or a month.
+    /// </summary>
+    /// <param name="request">Show, year, month (0 = whole year).</param>
+    /// <returns>The batch; poll it with GET BatchSearch/{id}.</returns>
+    [HttpPost("BatchSearch")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public async Task<ActionResult<BatchSearch>> StartBatch([FromBody] BatchSearchRequest request)
+    {
+        try
+        {
+            return await _batches.StartAsync(request).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Gets a batch search's progress and results.
+    /// </summary>
+    /// <param name="id">Batch id.</param>
+    /// <returns>The batch.</returns>
+    [HttpGet("BatchSearch/{id}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<BatchSearch> GetBatch([FromRoute] string id)
+    {
+        var b = _batches.Get(id);
+        return b is null ? NotFound() : b;
+    }
+
+    /// <summary>
+    /// Stops a batch search.
+    /// </summary>
+    /// <param name="id">Batch id.</param>
+    /// <returns>No content.</returns>
+    [HttpPost("BatchSearch/{id}/Stop")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public ActionResult StopBatch([FromRoute] string id)
+    {
+        _batches.Cancel(id);
+        return NoContent();
     }
 
     /// <summary>

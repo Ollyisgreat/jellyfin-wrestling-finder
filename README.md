@@ -11,6 +11,7 @@ A Jellyfin plugin that finds wrestling events and weekly TV episodes and downloa
 1. Type a show (`Raw`, `SmackDown`, `Dynamite`, `Nitro`…) and pick the date it aired.
 2. It only marks videos as a match if the title has that date (written any common way) and they're long enough.
 3. It's saved as `<Library>/Raw/Season 2024/WWE Raw - 2024-03-04.mkv`.
+4. Or choose **A month** or **A whole year**: it gets the real air dates from TVmaze, searches each episode, ticks the ones with a sure match (you can change the pick for any date or untick it), then **Download ticked** queues them all.
 
 **Both**
 - Every result shows its source, uploader, **length** and a **direct link**, so you can check it first. Short clips and highlights are hidden (tick *Show hidden results* to see them).
