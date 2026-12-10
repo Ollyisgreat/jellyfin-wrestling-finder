@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>TV Show Finder</title>
+</head>
+<body>
+<div id="TvShowFinderPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox,emby-select">
+    <style>
+        #TvShowFinderPage .tf-card { background: rgba(255,255,255,.05); border-radius: 8px; padding: 1em 1.2em; margin-bottom: 1.2em; }
+        #TvShowFinderPage .tf-row { display: flex; gap: .6em; align-items: flex-end; flex-wrap: wrap; }
+        #TvShowFinderPage .tf-row > .inputContainer, #TvShowFinderPage .tf-row > .selectContainer { flex: 1; min-width: 180px; margin-bottom: 0; }
+        #TvShowFinderPage .tf-chips { display: flex; flex-wrap: wrap; gap: .5em; margin: .8em 0; }
+        #TvShowFinderPage .tf-chip { cursor: pointer; border: 1px solid rgba(255,255,255,.25); border-radius: 16px; padding: .35em .9em; background: transparent; color: inherit; font: inherit; }
+        #TvShowFinderPage .tf-chip.selected { background: #00a4dc; border-color: #00a4dc; color: #fff; }
+        #TvShowFinderPage .tf-shows { display: flex; flex-direction: column; gap: .4em; margin-top: .8em; }
+        #TvShowFinderPage .tf-show { display: flex; gap: .8em; align-items: center; cursor: pointer; padding: .4em; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; text-align: left; }
+        #TvShowFinderPage .tf-show:hover, #TvShowFinderPage .tf-show.selected { border-color: #00a4dc; background: rgba(0,164,220,.1); }
+        #TvShowFinderPage .tf-show img, #TvShowFinderPage .tf-poster { width: 48px; height: 70px; object-fit: cover; border-radius: 4px; background: #222; flex-shrink: 0; }
+        #TvShowFinderPage .tf-poster { width: 80px; height: 118px; }
+        #TvShowFinderPage .tf-meta { opacity: .75; font-size: .88em; margin-top: .25em; }
+        #TvShowFinderPage .tf-path { font-family: monospace; font-size: .9em; background: rgba(0,0,0,.3); padding: .5em .7em; border-radius: 4px; margin-top: .8em; word-break: break-all; }
+        #TvShowFinderPage .tf-result { display: flex; gap: 1em; padding: .8em 0; border-top: 1px solid rgba(255,255,255,.1); align-items: center; }
+        #TvShowFinderPage .tf-result img { width: 160px; height: 90px; object-fit: cover; border-radius: 4px; background: #222; flex-shrink: 0; }
+        #TvShowFinderPage .tf-info { flex: 1; min-width: 0; }
+        #TvShowFinderPage .tf-result a, #TvShowFinderPage .tf-link { color: #00a4dc; }
+        #TvShowFinderPage .tf-result a { font-weight: 600; word-break: break-word; }
+        #TvShowFinderPage .tf-badge { display: inline-block; font-size: .78em; padding: .1em .5em; border-radius: 4px; margin-right: .4em; background: rgba(255,255,255,.12); }
+        #TvShowFinderPage .tf-good { background: #2e7d32; color: #fff; }
+        #TvShowFinderPage .tf-warn { color: #ffb74d; }
+        #TvShowFinderPage .tf-ok { color: #81c784; }
+        #TvShowFinderPage .tf-dim { opacity: .55; }
+        #TvShowFinderPage .tf-bar { height: 6px; background: rgba(255,255,255,.1); border-radius: 3px; overflow: hidden; margin-top: .4em; }
+        #TvShowFinderPage .tf-bar div { height: 100%; background: #00a4dc; }
+        #TvShowFinderPage .tf-job { padding: .6em 0; border-top: 1px solid rgba(255,255,255,.1); }
+        #TvShowFinderPage .tf-status { opacity: .8; margin: .8em 0; }
+        #TvShowFinderPage .tf-hidden { display: none !important; }
+        #TvShowFinderPage .tf-ep { display: flex; gap: .8em; padding: .7em 0; border-top: 1px solid rgba(255,255,255,.1); align-items: flex-start; }
+        #TvShowFinderPage .tf-ep input[type=checkbox] { width: 1.3em; height: 1.3em; margin-top: .2em; flex-shrink: 0; accent-color: #00a4dc; }
+        #TvShowFinderPage select.tf-plain { max-width: 100%; width: 100%; margin-top: .35em; background: #292929; color: inherit; border: 1px solid rgba(255,255,255,.2); border-radius: 4px; padding: .35em; font: inherit; font-size: .9em; }
+        @media (max-width: 600px) { #TvShowFinderPage .tf-result { flex-wrap: wrap; } #TvShowFinderPage .tf-result img { width: 110px; height: 62px; } }
+    </style>
+
+    <div data-role="content">
+        <div class="content-primary">
+            <h2 class="sectionTitle">TV Show Finder</h2>
+
+            <!-- 1. Show -->
+            <div class="tf-card">
+                <form id="tfFindForm">
+                    <div class="tf-row">
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="tfQuery" label="TV show (e.g. Fawlty Towers, The Prisoner, Dad's Army)" autocomplete="off" />
+                        </div>
+                        <button is="emby-button" type="submit" class="raised button-submit"><span>Find show</span></button>
+                    </div>
+                </form>
+                <div id="tfShows" class="tf-shows"></div>
+            </div>
+
+            <!-- 2. What to find -->
+            <div class="tf-card tf-hidden" id="tfShowCard">
+                <div style="display:flex; gap:1em; align-items:flex-start">
+                    <img class="tf-poster" id="tfPoster" alt="">
+                    <div class="tf-info">
+                        <h3 style="margin:0" id="tfShowName"></h3>
+                        <div class="tf-meta" id="tfShowMeta"></div>
+                        <div class="tf-meta" id="tfShowLibrary"></div>
+                    </div>
+                </div>
+                <div class="tf-chips">
+                    <button type="button" class="tf-chip selected" data-mode="one">One episode</button>
+                    <button type="button" class="tf-chip" data-mode="season">A season</button>
+                    <button type="button" class="tf-chip" data-mode="series">Whole series</button>
+                    <button type="button" class="tf-chip" data-mode="missing">Missing episodes</button>
+                </div>
+                <div class="tf-row">
+                    <div class="selectContainer tf-m-one tf-m-season">
+                        <select is="emby-select" id="tfSeason" label="Season"></select>
+                    </div>
+                    <div class="selectContainer tf-m-one" style="flex:2">
+                        <select is="emby-select" id="tfEpisode" label="Episode"></select>
+                    </div>
+                    <label class="checkboxContainer tf-m-series tf-m-missing tf-hidden" style="margin:0">
+                        <input is="emby-checkbox" type="checkbox" id="tfSpecials" />
+                        <span>Include specials</span>
+                    </label>
+                    <button is="emby-button" type="button" id="tfGo" class="raised button-submit"><span id="tfGoLabel">Find episode</span></button>
+                </div>
+                <div class="tf-meta" id="tfModeNote"></div>
+            </div>
+
+            <!-- 3. Where -->
+            <div class="tf-card tf-hidden" id="tfSaveCard">
+                <h3 style="margin-top:0">Save to</h3>
+                <div id="tfExisting" class="tf-hidden">
+                    <div class="tf-meta">This show is already in your library, so new episodes go next to the ones you have.</div>
+                    <label class="checkboxContainer" style="margin-top:.4em">
+                        <input is="emby-checkbox" type="checkbox" id="tfElsewhere" />
+                        <span>Save somewhere else instead</span>
+                    </label>
+                </div>
+                <div id="tfPick">
+                    <div class="tf-row">
+                        <div class="selectContainer">
+                            <select is="emby-select" id="tfFolder" label="Library"></select>
+                        </div>
+                        <div class="selectContainer">
+                            <select is="emby-select" id="tfSub" label="Folder inside it"></select>
+                        </div>
+                        <div class="inputContainer tf-hidden" id="tfNewSubWrap">
+                            <input is="emby-input" type="text" id="tfNewSub" label="New folder name" autocomplete="off" />
+                        </div>
+                    </div>
+                    <div class="tf-row" style="margin-top:.6em">
+                        <div class="inputContainer">
+                            <input is="emby-input" type="text" id="tfName" label="Show folder and file name" autocomplete="off" />
+                        </div>
+                    </div>
+                </div>
+                <div class="tf-path" id="tfPathPreview"></div>
+            </div>
+
+            <!-- 4a. One episode -->
+            <div class="tf-card tf-hidden" id="tfResultsCard">
+                <h3 style="margin-top:0">Pick the right video</h3>
+                <div class="tf-row" style="align-items:center; justify-content:space-between">
+                    <div id="tfResultsSummary"></div>
+                    <label class="checkboxContainer" style="margin:0">
+                        <input is="emby-checkbox" type="checkbox" id="tfShowAll" />
+                        <span>Show hidden results</span>
+                    </label>
+                </div>
+                <div id="tfResults"></div>
+            </div>
+
+            <!-- 4b. Many episodes -->
+            <div class="tf-card tf-hidden" id="tfBatchCard">
+                <h3 style="margin-top:0" id="tfBatchTitle">Episodes</h3>
+                <div class="tf-meta" id="tfBatchInfo"></div>
+                <div class="tf-bar"><div id="tfBatchBar" style="width:0%"></div></div>
+                <div class="tf-row" style="margin-top:.8em">
+                    <button is="emby-button" type="button" id="tfBatchStop" class="raised"><span>Stop searching</span></button>
+                    <button is="emby-button" type="button" id="tfBatchAll" class="raised"><span>Tick all found</span></button>
+                    <button is="emby-button" type="button" id="tfBatchNone" class="raised"><span>Untick all</span></button>
+                    <button is="emby-button" type="button" id="tfBatchDownload" class="raised button-submit"><span id="tfBatchDownloadLabel">Download ticked</span></button>
+                </div>
+                <div id="tfBatchList"></div>
+            </div>
+
+            <!-- Downloads -->
+            <div class="tf-card">
+                <div class="tf-row" style="align-items:center; justify-content:space-between">
+                    <h3 style="margin:0">Downloads</h3>
+                    <button is="emby-button" type="button" id="tfClearJobs" class="raised"><span>Clear finished</span></button>
+                </div>
+                <div id="tfJobs"><div class="tf-status">No downloads yet.</div></div>
+            </div>
+
+            <!-- Settings -->
+            <details class="tf-card">
+                <summary style="cursor:pointer; font-size:1.15em">Settings</summary>
+                <form id="tfSettingsForm" style="margin-top:1em">
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" id="MinLengthPercent" label="Minimum length (% of the episode's normal running time)" min="0" max="100" />
+                        <div class="fieldDescription">Shorter videos (clips, trailers) are hidden unless you tick "Show hidden results". 60% means a 30-minute episode must be at least 18 minutes.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" id="ArchiveItemsToCheck" label="Internet Archive uploads to look inside, per show" min="1" max="50" />
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" id="ResultsPerSource" label="YouTube / Dailymotion results per search" min="1" max="30" />
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="number" id="MaxHeight" label="Max video quality (height, e.g. 1080)" min="144" />
+                    </div>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchInternetArchive" /><span>Search Internet Archive</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchYouTube" /><span>Search YouTube</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchDailymotion" /><span>Search Dailymotion</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ArchiveOnlyWhenFound" /><span>Season/series searches: skip YouTube and Dailymotion when Internet Archive has the episode (much faster)</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ScanLibraryAfterDownload" /><span>Scan libraries when a download finishes</span></label>
+                    <div class="inputContainer">
+                        <label for="YouTubeCookies" style="display:block; margin-bottom:.4em">YouTube cookies (fixes "Sign in to confirm you're not a bot")</label>
+                        <textarea id="YouTubeCookies" rows="5" spellcheck="false" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:.8em; background:#292929; color:inherit; border:1px solid rgba(255,255,255,.2); border-radius:4px; padding:.5em" placeholder="# Netscape HTTP Cookie File"></textarea>
+                        <div class="fieldDescription">Export your youtube.com cookies in <b>Netscape</b> format and paste them here (iPhone: the Cookie-Editor Safari extension). A spare Google account is safest.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="YtDlpPath" label="yt-dlp path (optional)" />
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="FfmpegPath" label="ffmpeg path (optional)" />
+                        <div class="fieldDescription">Leave both blank to find or download them automatically.</div>
+                    </div>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="AutoInstallYtDlp" /><span>Download yt-dlp, ffmpeg and Deno automatically if they're missing</span></label>
+                    <div class="tf-row">
+                        <button is="emby-button" type="submit" class="raised button-submit"><span>Save settings</span></button>
+                        <button is="emby-button" type="button" id="tfUpdateYtDlp" class="raised"><span>Update yt-dlp</span></button>
+                    </div>
+                </form>
+            </details>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '341b2641-b005-4aa7-acbf-25fd35bebc7b';
+            var page = document.querySelector('#TvShowFinderPage');
+            var textFields = ['YtDlpPath', 'FfmpegPath', 'YouTubeCookies'];
+            var numFields = ['MinLengthPercent', 'ArchiveItemsToCheck', 'ResultsPerSource', 'MaxHeight'];
+            var boolFields = ['SearchInternetArchive', 'SearchYouTube', 'SearchDailymotion', 'ArchiveOnlyWhenFound', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
+            var NEW_SUB = '__new__';
+            var state = { mode: 'one', details: null, folders: [], remembered: {}, results: [], current: null, batch: null, batchRows: {}, batchTimer: null };
+            var pollTimer = null, previewTimer = null;
+
+            function $(sel) { return page.querySelector(sel); }
+            function esc(s) {
+                return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+                    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+                });
+            }
+            function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : '#'; }
+            function pad(n) { return (n < 10 ? '0' : '') + n; }
+            function code(ep) { return 'S' + pad(ep.Season) + 'E' + pad(ep.Number); }
+            function fmtDuration(sec) {
+                if (!sec) return 'length unknown';
+                sec = Math.round(sec);
+                var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+                return (h ? h + 'h ' : '') + m + 'm';
+            }
+            function apiGet(path, params) { return ApiClient.getJSON(ApiClient.getUrl(path, params)); }
+            function apiPost(path, body) {
+                return ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl(path), data: body ? JSON.stringify(body) : undefined, contentType: 'application/json', dataType: body ? 'json' : undefined });
+            }
+            function errText(e) {
+                if (!e) return Promise.resolve('Something went wrong');
+                if (e.text) { return e.text().then(function (t) { return t || e.statusText; }); }
+                return Promise.resolve(e.message || String(e));
+            }
+
+            // ---------- 1. Find a show ----------
+            $('#tfFindForm').addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                var q = $('#tfQuery').value.trim();
+                if (!q) return false;
+                $('#tfShows').innerHTML = '<div class="tf-status">Looking up shows…</div>';
+                apiGet('TvShowFinder/Shows', { query: q }).then(function (shows) {
+                    var box = $('#tfShows');
+                    if (!shows.length) { box.innerHTML = '<div class="tf-status">No shows found.</div>'; return; }
+                    box.innerHTML = '';
+                    shows.forEach(function (s) {
+                        var b = document.createElement('button');
+                        b.type = 'button';
+                        b.className = 'tf-show';
+                        b.innerHTML = '<img loading="lazy" src="' + esc(safeUrl(s.Image)) + '" alt="">' +
+                            '<div><strong>' + esc(s.Name) + '</strong>' + (s.Year ? ' (' + s.Year + ')' : '') +
+                            '<div class="tf-meta">' + esc([s.Network, s.Country, s.Year ? s.Year + '–' + (s.EndYear || '') : ''].filter(Boolean).join(' · ')) + '</div></div>';
+                        b.addEventListener('click', function () {
+                            page.querySelectorAll('.tf-show').forEach(function (x) { x.classList.remove('selected'); });
+                            b.classList.add('selected');
+                            loadShow(s.Id);
+                        });
+                        box.appendChild(b);
+                    });
+                }).catch(function (e) { errText(e).then(function (t) { $('#tfShows').innerHTML = '<div class="tf-warn">' + esc(t) + '</div>'; }); });
+                return false;
+            });
+
+            function loadShow(id) {
+                $('#tfShowCard').classList.remove('tf-hidden');
+                $('#tfShowName').textContent = 'Loading…';
+                $('#tfShowMeta').textContent = ''; $('#tfShowLibrary').textContent = '';
+                hideOutputs();
+                apiGet('TvShowFinder/Show/' + id).then(function (d) {
+                    state.details = d;
+                    var s = d.Show;
+                    $('#tfPoster').src = safeUrl(s.Image);
+                    $('#tfShowName').textContent = s.Name + (s.Year ? ' (' + s.Year + ')' : '');
+                    var seasons = seasonList();
+                    var aired = d.Episodes.filter(function (e) { return e.Season > 0; }).length;
+                    $('#tfShowMeta').innerHTML = esc([s.Network, (s.Year ? s.Year + '–' + (s.EndYear || '') : ''), seasons.filter(function (n) { return n > 0; }).length + ' season(s), ' + aired + ' episodes', s.Runtime ? s.Runtime + ' min' : ''].filter(Boolean).join(' · ')) +
+                        (s.Url ? ' · <a class="tf-link" target="_blank" rel="noopener" href="' + esc(safeUrl(s.Url)) + '">TVmaze</a>' : '');
+                    var have = d.Episodes.filter(function (e) { return e.InLibrary; }).length;
+                    $('#tfShowLibrary').innerHTML = d.Library
+                        ? '<span class="tf-ok">In your library: ' + have + ' of ' + d.Episodes.length + ' episodes</span> · ' + esc(d.Library.Path)
+                        : 'Not in your library yet';
+                    $('#tfSeason').innerHTML = seasons.map(function (n) { return '<option value="' + n + '">' + (n === 0 ? 'Specials' : 'Season ' + n) + '</option>'; }).join('');
+                    fillEpisodes();
+                    $('#tfName').value = d.Library ? d.Library.Name : s.Name;
+                    setMode(state.mode);
+                    showSaveCard();
+                }).catch(function (e) { errText(e).then(function (t) { $('#tfShowName').textContent = t; }); });
+            }
+
+            function seasonList() {
+                var seen = {};
+                return state.details.Episodes.map(function (e) { return e.Season; })
+                    .filter(function (n) { if (seen[n]) return false; seen[n] = true; return true; })
+                    .sort(function (a, b) { return (a === 0 ? 999 : a) - (b === 0 ? 999 : b); });
+            }
+
+            function fillEpisodes() {
+                var season = +$('#tfSeason').value;
+                $('#tfEpisode').innerHTML = state.details.Episodes.filter(function (e) { return e.Season === season; }).map(function (e) {
+                    return '<option value="' + e.Number + '">' + esc('E' + pad(e.Number) + ' · ' + (e.Title || 'Episode ' + e.Number) + (e.AirDate ? ' (' + e.AirDate + ')' : '') + (e.InLibrary ? ' ✓ in library' : '')) + '</option>';
+                }).join('');
+                updatePreview();
+            }
+            $('#tfSeason').addEventListener('change', fillEpisodes);
+            $('#tfEpisode').addEventListener('change', updatePreview);
+
+            // ---------- 2. Mode ----------
+            page.querySelectorAll('[data-mode]').forEach(function (b) { b.addEventListener('click', function () { setMode(b.getAttribute('data-mode')); }); });
+            function setMode(m) {
+                state.mode = m;
+                page.querySelectorAll('[data-mode]').forEach(function (b) { b.classList.toggle('selected', b.getAttribute('data-mode') === m); });
+                ['one', 'season', 'series', 'missing'].forEach(function (k) {
+                    page.querySelectorAll('.tf-m-' + k).forEach(function (el) {
+                        var show = el.classList.contains('tf-m-' + m);
+                        el.classList.toggle('tf-hidden', !show);
+                    });
+                });
+                $('#tfGoLabel').textContent = m === 'one' ? 'Find episode' : m === 'missing' ? 'Find missing episodes' : 'Find episodes';
+                var d = state.details;
+                var missing = d ? d.Episodes.filter(function (e) { return !e.InLibrary && e.Season > 0; }).length : 0;
+                $('#tfModeNote').textContent = m === 'missing'
+                    ? (d && d.Library ? missing + ' episode' + (missing === 1 ? '' : 's') + ' missing from your library.' : 'This show isn\'t in your library yet, so every episode counts as missing.')
+                    : m === 'series' ? 'Searches every episode, a couple at a time. Big shows take a few minutes.' : '';
+                updatePreview();
+            }
+
+            $('#tfGo').addEventListener('click', function () {
+                if (!state.details) return;
+                hideOutputs();
+                if (state.mode === 'one') {
+                    var season = +$('#tfSeason').value, number = +$('#tfEpisode').value;
+                    var ep = state.details.Episodes.filter(function (e) { return e.Season === season && e.Number === number; })[0];
+                    if (!ep) { Dashboard.alert('Pick an episode.'); return; }
+                    state.current = ep;
+                    searchOne(ep);
+                } else {
+                    startBatch();
+                }
+            });
+
+            function hideOutputs() {
+                $('#tfResultsCard').classList.add('tf-hidden');
+                $('#tfBatchCard').classList.add('tf-hidden');
+                stopBatchPolling();
+            }
+
+            // ---------- 3. Save location ----------
+            function showSaveCard() {
+                $('#tfSaveCard').classList.remove('tf-hidden');
+                var inLib = !!(state.details && state.details.Library);
+                $('#tfExisting').classList.toggle('tf-hidden', !inLib);
+                $('#tfElsewhere').checked = false;
+                togglePick();
+                fillLibraries(state.remembered.Default);
+                loadSubfolders();
+            }
+            function useExisting() { return !!(state.details && state.details.Library) && !$('#tfElsewhere').checked; }
+            function togglePick() { $('#tfPick').classList.toggle('tf-hidden', useExisting()); updatePreview(); }
+            $('#tfElsewhere').addEventListener('change', togglePick);
+
+            function fillLibraries(current) {
+                var html = state.folders.map(function (f) { return '<option value="' + esc(f.Path) + '">' + esc(f.Library + ' (' + f.Path + ')') + '</option>'; }).join('');
+                $('#tfFolder').innerHTML = html || '<option value="">No libraries found. Add one in Dashboard → Libraries</option>';
+                if (current && state.folders.some(function (f) { return f.Path === current; })) $('#tfFolder').value = current;
+            }
+            function loadSubfolders() {
+                var folder = $('#tfFolder').value;
+                if (!folder) { $('#tfSub').innerHTML = ''; updatePreview(); return; }
+                apiGet('TvShowFinder/Subfolders', { folder: folder }).then(function (subs) {
+                    // Hide folders that are themselves shows' folders? Can't tell; list them all.
+                    var html = '<option value="">(none, straight into the library)</option>';
+                    subs.forEach(function (s) { html += '<option value="' + esc(s) + '">' + esc(s) + '</option>'; });
+                    html += '<option value="' + NEW_SUB + '">+ New folder…</option>';
+                    $('#tfSub').innerHTML = html;
+                    var last = state.remembered.Subfolder;
+                    $('#tfSub').value = last && subs.indexOf(last) >= 0 ? last : '';
+                    toggleNewSub();
+                    updatePreview();
+                });
+            }
+            function toggleNewSub() { $('#tfNewSubWrap').classList.toggle('tf-hidden', $('#tfSub').value !== NEW_SUB); }
+            function currentSub() { var v = $('#tfSub').value; return v === NEW_SUB ? $('#tfNewSub').value.trim() : v; }
+            $('#tfFolder').addEventListener('change', loadSubfolders);
+            $('#tfSub').addEventListener('change', function () { toggleNewSub(); updatePreview(); });
+            $('#tfNewSub').addEventListener('input', updatePreview);
+            $('#tfName').addEventListener('input', updatePreview);
+
+            function request(url, ep) {
+                var d = state.details, lib = d && d.Library;
+                var existing = useExisting();
+                return {
+                    Url: url || '', ShowId: d ? d.Show.Id : 0,
+                    Name: existing ? lib.Name : $('#tfName').value.trim(),
+                    Season: ep ? ep.Season : 0, Episode: ep ? ep.Number : 0,
+                    Folder: existing ? '' : $('#tfFolder').value,
+                    Subfolder: existing ? '' : currentSub(),
+                    SeriesPath: existing ? lib.Path : '',
+                    SeasonFolderStyle: lib ? lib.SeasonFolderStyle : 'Season 00'
+                };
+            }
+            function sampleEpisode() {
+                if (!state.details) return null;
+                if (state.mode === 'one') {
+                    var season = +$('#tfSeason').value, number = +$('#tfEpisode').value;
+                    return state.details.Episodes.filter(function (e) { return e.Season === season && e.Number === number; })[0];
+                }
+                return state.details.Episodes.filter(function (e) { return e.Season > 0; })[0] || state.details.Episodes[0];
+            }
+            function updatePreview() {
+                clearTimeout(previewTimer);
+                previewTimer = setTimeout(function () {
+                    var ep = sampleEpisode();
+                    if (!ep) { $('#tfPathPreview').textContent = ''; return; }
+                    var req = request('', ep);
+                    if (!req.SeriesPath && !req.Folder) { $('#tfPathPreview').textContent = 'Pick a library'; return; }
+                    apiPost('TvShowFinder/Preview', req).then(function (r) {
+                        $('#tfPathPreview').textContent = r.Path ? '→ ' + r.Path + (state.mode === 'one' ? '' : '  (and so on)') : (r.Error || '');
+                    }).catch(function () { });
+                }, 200);
+            }
+
+            // ---------- 4a. One episode ----------
+            function searchOne(ep) {
+                $('#tfResultsCard').classList.remove('tf-hidden');
+                $('#tfResultsSummary').textContent = 'Searching for ' + code(ep) + (ep.Title ? ' "' + ep.Title + '"' : '') + '…';
+                $('#tfResults').innerHTML = '';
+                state.results = [];
+                apiGet('TvShowFinder/Show/' + state.details.Show.Id + '/Search', { season: ep.Season, episode: ep.Number }).then(function (res) {
+                    state.results = res || [];
+                    renderResults();
+                }).catch(function (e) { errText(e).then(function (t) { $('#tfResultsSummary').innerHTML = '<span class="tf-warn">' + esc(t) + '</span>'; }); });
+            }
+            function renderResults() {
+                var showAll = $('#tfShowAll').checked;
+                var viable = state.results.filter(function (r) { return r.Viable; });
+                var hidden = state.results.length - viable.length;
+                var list = showAll ? state.results : viable;
+                $('#tfResultsSummary').textContent = viable.length + ' likely match' + (viable.length === 1 ? '' : 'es') + (hidden ? ' · ' + hidden + ' hidden' : '');
+                if (!list.length) {
+                    $('#tfResults').innerHTML = '<div class="tf-status">Nothing that looks like this episode.' + (hidden ? ' Tick "Show hidden results" to see the rest.' : '') + '</div>';
+                    return;
+                }
+                $('#tfResults').innerHTML = list.map(function (r) {
+                    var idx = state.results.indexOf(r);
+                    return '<div class="tf-result' + (r.Viable ? '' : ' tf-dim') + '">' +
+                        '<a href="' + esc(safeUrl(r.Url)) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(safeUrl(r.Thumbnail)) + '" alt=""></a>' +
+                        '<div class="tf-info"><a href="' + esc(safeUrl(r.Url)) + '" target="_blank" rel="noopener">' + esc(r.Title) + '</a>' +
+                        '<div class="tf-meta">' + (r.Viable ? '<span class="tf-badge tf-good">Looks right</span>' : '') +
+                        '<span class="tf-badge">' + esc(r.Source) + '</span><strong>' + esc(fmtDuration(r.DurationSeconds)) + '</strong>' +
+                        (r.Uploader ? ' · ' + esc(r.Uploader) : '') + '</div>' +
+                        (r.Note ? '<div class="tf-meta' + (r.Viable ? '' : ' tf-warn') + '">' + esc(r.Note) + '</div>' : '') +
+                        '</div>' +
+                        '<button is="emby-button" type="button" class="raised button-submit tf-dl" data-idx="' + idx + '"><span>Download</span></button></div>';
+                }).join('');
+                page.querySelectorAll('.tf-dl').forEach(function (b) {
+                    b.addEventListener('click', function () { downloadOne(state.results[+b.getAttribute('data-idx')], b); });
+                });
+            }
+            $('#tfShowAll').addEventListener('change', renderResults);
+
+            function checkSave(req) {
+                if (!req.SeriesPath && !req.Folder) { Dashboard.alert('Pick a library to save into.'); return false; }
+                if (!req.SeriesPath && $('#tfSub').value === NEW_SUB && !req.Subfolder) { Dashboard.alert('Type a name for the new folder.'); return false; }
+                if (!req.Name) { Dashboard.alert('Type the show name.'); return false; }
+                return true;
+            }
+            function rememberSave(req) {
+                if (!req.SeriesPath) { state.remembered.Default = req.Folder; state.remembered.Subfolder = req.Subfolder; }
+            }
+            function downloadOne(r, btn) {
+                var req = request(r.Url, state.current);
+                if (!checkSave(req)) return;
+                btn.disabled = true;
+                apiPost('TvShowFinder/Download', req).then(function () {
+                    btn.querySelector('span').textContent = 'Queued';
+                    rememberSave(req);
+                    refreshJobs();
+                }).catch(function (e) { btn.disabled = false; errText(e).then(function (t) { Dashboard.alert(t); }); });
+            }
+
+            // ---------- 4b. Many episodes ----------
+            function startBatch() {
+                $('#tfBatchCard').classList.remove('tf-hidden');
+                $('#tfBatchTitle').textContent = 'Starting…';
+                $('#tfBatchInfo').textContent = '';
+                $('#tfBatchList').innerHTML = '';
+                $('#tfBatchBar').style.width = '0%';
+                state.batchRows = {};
+                var body = { ShowId: state.details.Show.Id, Mode: state.mode, Season: +$('#tfSeason').value, IncludeSpecials: $('#tfSpecials').checked };
+                apiPost('TvShowFinder/BatchSearch', body).then(function (b) {
+                    state.batch = b;
+                    renderBatch(b);
+                    state.batchTimer = setInterval(pollBatch, 2500);
+                }).catch(function (e) { errText(e).then(function (t) { $('#tfBatchTitle').textContent = 'Episodes'; $('#tfBatchInfo').innerHTML = '<span class="tf-warn">' + esc(t) + '</span>'; }); });
+            }
+            function pollBatch() {
+                if (!state.batch) return;
+                apiGet('TvShowFinder/BatchSearch/' + state.batch.Id).then(function (b) {
+                    state.batch = b; renderBatch(b);
+                    if (b.Status !== 'Searching') stopBatchPolling();
+                }).catch(function () { });
+            }
+            function stopBatchPolling() { if (state.batchTimer) clearInterval(state.batchTimer); state.batchTimer = null; }
+
+            function renderBatch(b) {
+                var found = b.Episodes.filter(function (e) { return e.Status === 'Found'; }).length;
+                $('#tfBatchTitle').textContent = b.Show + ' · ' + b.Label;
+                $('#tfBatchInfo').textContent = (b.Status === 'Searching' ? 'Searching ' + b.Done + ' of ' + b.Total : b.Status + ': searched ' + b.Done + ' of ' + b.Total) + ' · ' + found + ' found';
+                $('#tfBatchBar').style.width = (b.Total ? Math.round(100 * b.Done / b.Total) : 0) + '%';
+                $('#tfBatchStop').classList.toggle('tf-hidden', b.Status !== 'Searching');
+                var list = $('#tfBatchList');
+                b.Episodes.forEach(function (item) {
+                    var key = item.Episode.Season + '-' + item.Episode.Number;
+                    var row = state.batchRows[key];
+                    if (!row) {
+                        var el = document.createElement('div');
+                        el.className = 'tf-ep';
+                        list.appendChild(el);
+                        row = state.batchRows[key] = { el: el, status: null, checked: false, pick: -1, item: item, note: '' };
+                    }
+                    row.item = item;
+                    if (row.status === item.Status) return;
+                    row.status = item.Status;
+                    if (item.Status === 'Found' && row.pick < 0) { row.pick = item.Best; row.checked = !item.Episode.InLibrary; }
+                    if (item.Status !== 'Found' && item.Results.length && row.pick < 0) row.pick = 0;
+                    drawRow(row);
+                });
+                updateBatchCount();
+            }
+            function drawRow(row) {
+                var item = row.item, ep = item.Episode;
+                var cls = item.Status === 'Found' ? 'tf-ok' : (item.Status === 'Not found' || item.Status === 'Error') ? 'tf-warn' : '';
+                var html = '<input type="checkbox" class="tf-ep-check"' + (row.checked ? ' checked' : '') + (item.Results.length ? '' : ' disabled') + '>' +
+                    '<div class="tf-info"><strong>' + esc(code(ep)) + '</strong>' + (ep.Title ? ' · ' + esc(ep.Title) : '') +
+                    (ep.InLibrary ? ' · <span class="tf-ok">in library</span>' : '') +
+                    ' · <span class="' + cls + '">' + esc(item.Status === 'Not found' && item.Results.length ? 'No sure match' : item.Status) + '</span>' +
+                    (row.note ? ' · <span class="tf-warn">' + esc(row.note) + '</span>' : '');
+                if (item.Results.length) {
+                    html += '<select class="tf-plain tf-ep-pick">' + item.Results.map(function (r, i) {
+                        return '<option value="' + i + '"' + (i === row.pick ? ' selected' : '') + '>' + esc((r.Viable ? '✓ ' : '') + fmtDuration(r.DurationSeconds) + ' · ' + r.Source + ' · ' + r.Title) + '</option>';
+                    }).join('') + '</select>';
+                    var cur = item.Results[row.pick >= 0 ? row.pick : 0];
+                    html += '<div class="tf-meta"><a class="tf-link" href="' + esc(safeUrl(cur.Url)) + '" target="_blank" rel="noopener">Open video</a>' +
+                        (cur.Note ? ' · <span' + (cur.Viable ? '' : ' class="tf-warn"') + '>' + esc(cur.Note) + '</span>' : '') + '</div>';
+                } else if (item.Message) {
+                    html += '<div class="tf-meta tf-warn">' + esc(item.Message) + '</div>';
+                }
+                row.el.innerHTML = html + '</div>';
+                var check = row.el.querySelector('.tf-ep-check');
+                check.addEventListener('change', function () { row.checked = check.checked; updateBatchCount(); });
+                var pick = row.el.querySelector('.tf-ep-pick');
+                if (pick) pick.addEventListener('change', function () { row.pick = +pick.value; row.checked = true; drawRow(row); updateBatchCount(); });
+            }
+            function rows() { return Object.keys(state.batchRows).map(function (k) { return state.batchRows[k]; }); }
+            function updateBatchCount() {
+                $('#tfBatchDownloadLabel').textContent = 'Download ticked (' + rows().filter(function (r) { return r.checked; }).length + ')';
+            }
+            $('#tfBatchStop').addEventListener('click', function () { if (state.batch) apiPost('TvShowFinder/BatchSearch/' + state.batch.Id + '/Stop').then(pollBatch); });
+            $('#tfBatchAll').addEventListener('click', function () {
+                rows().forEach(function (r) { if (r.item.Status === 'Found' && !r.item.Episode.InLibrary) { r.checked = true; if (r.pick < 0) r.pick = r.item.Best; drawRow(r); } });
+                updateBatchCount();
+            });
+            $('#tfBatchNone').addEventListener('click', function () { rows().forEach(function (r) { r.checked = false; drawRow(r); }); updateBatchCount(); });
+            $('#tfBatchDownload').addEventListener('click', function () {
+                var todo = rows().filter(function (r) { return r.checked && r.item.Results.length; })
+                    .sort(function (a, b) { var x = a.item.Episode, y = b.item.Episode; return (x.Season - y.Season) || (x.Number - y.Number); });
+                if (!todo.length) { Dashboard.alert('Tick the episodes you want first.'); return; }
+                var base = request('', todo[0].item.Episode);
+                if (!checkSave(base)) return;
+                var btn = $('#tfBatchDownload');
+                btn.disabled = true;
+                var queued = 0, skipped = 0, failed = 0;
+                (function next(i) {
+                    if (i >= todo.length) {
+                        btn.disabled = false; rememberSave(base); refreshJobs();
+                        Dashboard.alert(queued + ' queued' + (skipped ? ', ' + skipped + ' already in your library' : '') + (failed ? ', ' + failed + ' failed (see notes)' : '') + '.');
+                        return;
+                    }
+                    var row = todo[i];
+                    var req = request(row.item.Results[row.pick >= 0 ? row.pick : 0].Url, row.item.Episode);
+                    apiPost('TvShowFinder/Download', req).then(function () { queued++; row.checked = false; row.note = 'queued'; })
+                        .catch(function (e) {
+                            return errText(e).then(function (t) {
+                                if (/already/i.test(t)) { skipped++; row.checked = false; row.note = 'already in library'; } else { failed++; row.note = t; }
+                            });
+                        })
+                        .then(function () { drawRow(row); updateBatchCount(); next(i + 1); });
+                })(0);
+            });
+
+            // ---------- Downloads ----------
+            function refreshJobs() {
+                apiGet('TvShowFinder/Jobs').then(function (jobs) {
+                    var box = $('#tfJobs');
+                    if (!jobs.length) { box.innerHTML = '<div class="tf-status">No downloads yet.</div>'; return; }
+                    box.innerHTML = jobs.map(function (j) {
+                        var pct = Math.max(0, Math.min(100, j.Progress || 0));
+                        return '<div class="tf-job"><strong>' + esc(j.Title) + '</strong> · ' + esc(j.Status) + (j.Status === 'Downloading' ? ' ' + pct.toFixed(1) + '%' : '') +
+                            '<div class="tf-bar"><div style="width:' + pct + '%"></div></div>' +
+                            (j.Target ? '<div class="tf-meta" style="word-break:break-all">→ ' + esc(j.Target) + '</div>' : '') +
+                            '<div class="tf-meta' + (j.Status === 'Failed' ? ' tf-warn' : '') + '" style="word-break:break-all">' + esc(j.Message) + '</div>' +
+                            '<div class="tf-meta"><a class="tf-link" href="' + esc(safeUrl(j.Url)) + '" target="_blank" rel="noopener">source</a>' +
+                            (j.Status === 'Failed' ? ' · <a href="#" class="tf-retry tf-link" data-id="' + esc(j.Id) + '">Retry</a>' : '') + '</div></div>';
+                    }).join('');
+                    box.querySelectorAll('.tf-retry').forEach(function (a) {
+                        a.addEventListener('click', function (ev) {
+                            ev.preventDefault();
+                            var j = jobs.filter(function (x) { return x.Id === a.getAttribute('data-id'); })[0];
+                            if (!j || !j.Request) return;
+                            apiPost('TvShowFinder/Download', j.Request).then(refreshJobs).catch(function (e) { errText(e).then(function (t) { Dashboard.alert(t); }); });
+                        });
+                    });
+                }).catch(function () { });
+            }
+            $('#tfClearJobs').addEventListener('click', function () { apiPost('TvShowFinder/Jobs/Clear').then(refreshJobs); });
+
+            // ---------- Settings ----------
+            function loadFolders() {
+                return apiGet('TvShowFinder/Folders').then(function (d) { state.folders = d.Folders || []; state.remembered = d; });
+            }
+            function loadSettings() {
+                ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    textFields.forEach(function (f) { $('#' + f).value = c[f] || ''; });
+                    numFields.forEach(function (f) { $('#' + f).value = c[f]; });
+                    boolFields.forEach(function (f) { $('#' + f).checked = !!c[f]; });
+                });
+            }
+            $('#tfSettingsForm').addEventListener('submit', function (ev) {
+                ev.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    textFields.forEach(function (f) { c[f] = $('#' + f).value.trim(); });
+                    numFields.forEach(function (f) { c[f] = parseInt($('#' + f).value, 10) || 0; });
+                    boolFields.forEach(function (f) { c[f] = $('#' + f).checked; });
+                    return ApiClient.updatePluginConfiguration(pluginId, c);
+                }).then(function (r) { Dashboard.processPluginConfigurationUpdateResult(r); });
+                return false;
+            });
+            $('#tfUpdateYtDlp').addEventListener('click', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.ajax({ type: 'POST', url: ApiClient.getUrl('TvShowFinder/UpdateYtDlp'), dataType: 'json' })
+                    .then(function (t) { Dashboard.hideLoadingMsg(); Dashboard.alert(String(t)); })
+                    .catch(function (e) { Dashboard.hideLoadingMsg(); errText(e).then(function (t) { Dashboard.alert(t); }); });
+            });
+
+            page.addEventListener('pageshow', function () {
+                loadSettings(); loadFolders(); refreshJobs();
+                if (pollTimer) clearInterval(pollTimer);
+                pollTimer = setInterval(refreshJobs, 3000);
+            });
+            page.addEventListener('pagehide', function () {
+                if (pollTimer) clearInterval(pollTimer);
+                pollTimer = null;
+                stopBatchPolling();
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>

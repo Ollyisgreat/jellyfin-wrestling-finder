@@ -85,3 +85,16 @@ dotnet publish Jellyfin.Plugin.UrlDownloader -c Release -o out-udl
 dotnet publish Jellyfin.Plugin.QuickEditor -c Release -o out-qe
 ```
 Pushing to `main` builds all three plugins with GitHub Actions and publishes a release with `manifest.json`.
+
+# TV Show Finder for Jellyfin
+
+Find and download episodes of (mainly classic) TV shows.
+
+1. **Find the show**: type its name and pick it from the list (show details and episode numbers come from TVmaze).
+2. **Choose what to find**: **One episode**, **A season**, **Whole series**, or **Missing episodes** (compares with what's already in your Jellyfin library).
+3. **Internet Archive first**: classic shows are usually uploaded as one big item, so the plugin looks *inside* the show's uploads and matches each file by `S01E03`, `1x03`, a `Season 1/03.mp4` folder layout or the episode title. YouTube and Dailymotion are searched too.
+4. Every result shows its source, length and a link to check it. Clips, trailers and anything much shorter than the episode's running time are hidden.
+5. For a season/series, each episode gets a row with the best match ticked; change the pick or untick, then **Download ticked**.
+6. Saved as `<Library>/<Show>/Season 01/<Show> - S01E03.mkv`. If the show's already in your library, new episodes go into its existing folder, matching its season-folder style. Specials go in `Specials` as `S00Exx`.
+
+Dead links (removed or blocked uploads) are retried, then another copy of the same episode is tried automatically. Install it from the same plugin repository as the others.
