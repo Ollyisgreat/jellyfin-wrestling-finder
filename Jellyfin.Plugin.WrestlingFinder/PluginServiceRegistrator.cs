@@ -16,6 +16,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<YtDlpLocator>();
         serviceCollection.AddSingleton<FfmpegLocator>();
         serviceCollection.AddSingleton<JsRuntimeLocator>();
+        serviceCollection.AddSingleton<CatalogueService>();
         serviceCollection.AddSingleton<EpisodeGuide>();
         serviceCollection.AddSingleton<BatchSearchManager>();
         serviceCollection.AddSingleton<EventResolver>();

@@ -26,14 +26,17 @@ public class VideoSearchService
 
     private readonly ILogger<VideoSearchService> _logger;
     private readonly YtDlpLocator _ytDlp;
+    private readonly CatalogueService _catalogue;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="VideoSearchService"/> class.
     /// </summary>
     /// <param name="logger">Logger.</param>
     /// <param name="ytDlp">yt-dlp locator.</param>
-    public VideoSearchService(ILogger<VideoSearchService> logger, YtDlpLocator ytDlp)
+    /// <param name="catalogue">Built-in catalogue.</param>
+    public VideoSearchService(ILogger<VideoSearchService> logger, YtDlpLocator ytDlp, CatalogueService catalogue)
     {
+        _catalogue = catalogue;
         _logger = logger;
         _ytDlp = ytDlp;
     }
@@ -58,7 +61,7 @@ public class VideoSearchService
             Rate(r, eventName, config.MinDurationMinutes);
         }
 
-        return all.OrderByDescending(r => r.Viable).ThenByDescending(r => r.Score).ThenByDescending(r => r.DurationSeconds).ToList();
+        return MergeCatalogue(_catalogue.FindEvent(eventName), all);
     }
 
     /// <summary>
@@ -67,10 +70,17 @@ public class VideoSearchService
     /// <param name="show">Full show name, e.g. "WWE Raw".</param>
     /// <param name="date">Air date.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>All results, ones that match the date and are long enough first.</returns>
-    public async Task<List<VideoResult>> SearchEpisodeAsync(string show, DateTime date, CancellationToken cancellationToken)
+    /// <param name="catalogueOnlyIfFound">If true and the catalogue has this episode, don't search the web.</param>
+    /// <returns>Catalogue matches first, then web results that match the date and are long enough.</returns>
+    public async Task<List<VideoResult>> SearchEpisodeAsync(string show, DateTime date, CancellationToken cancellationToken, bool catalogueOnlyIfFound = false)
     {
         var config = Plugin.Instance!.Configuration;
+        var fromCatalogue = _catalogue.FindEpisode(show, date);
+        if (catalogueOnlyIfFound && fromCatalogue.Any(r => r.Viable))
+        {
+            return fromCatalogue;
+        }
+
         var inv = CultureInfo.InvariantCulture;
         var longDate = date.ToString("MMMM d yyyy", inv);      // March 4 2024
         var ukDate = date.ToString("d MMMM yyyy", inv);        // 4 March 2024
@@ -95,7 +105,25 @@ public class VideoSearchService
             RateEpisode(r, show, date, config.MinEpisodeMinutes);
         }
 
-        return all.OrderByDescending(r => r.Viable).ThenByDescending(r => r.Score).ThenByDescending(r => r.DurationSeconds).ToList();
+        return MergeCatalogue(fromCatalogue, all);
+    }
+
+    /// <summary>
+    /// Puts catalogue matches first, then web results, without listing the same link twice.
+    /// </summary>
+    private static List<VideoResult> MergeCatalogue(List<VideoResult> catalogue, List<VideoResult> web)
+    {
+        var seen = new HashSet<string>(catalogue.Select(c => NormaliseUrl(c.Url)), StringComparer.OrdinalIgnoreCase);
+        var webSorted = web.Where(w => !seen.Contains(NormaliseUrl(w.Url)))
+            .OrderByDescending(r => r.Viable).ThenByDescending(r => r.Score).ThenByDescending(r => r.DurationSeconds);
+        return catalogue.OrderByDescending(r => r.Viable).ThenByDescending(r => r.Score)
+            .Concat(webSorted)
+            .ToList();
+    }
+
+    private static string NormaliseUrl(string url) =>
+        url.Replace("https://", string.Empty, StringComparison.OrdinalIgnoreCase).Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase)
+           .Replace("www.", string.Empty, StringComparison.OrdinalIgnoreCase).TrimEnd('/');
     }
 
     private async Task<List<VideoResult>> RunSourcesAsync(IEnumerable<string> youTubeQueries, string archiveQuery, IEnumerable<string> dailymotionQueries, CancellationToken ct)

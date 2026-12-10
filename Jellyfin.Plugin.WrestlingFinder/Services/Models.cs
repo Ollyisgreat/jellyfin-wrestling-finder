@@ -55,6 +55,12 @@ public class VideoResult
 
     /// <summary>Gets or sets the reason the result was judged not viable.</summary>
     public string Note { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether this came from the built-in catalogue (a known, dated match).</summary>
+    public bool FromCatalogue { get; set; }
+
+    /// <summary>Gets or sets the catalogue's date for this show (yyyy-MM-dd), if from the catalogue.</summary>
+    public string CatalogueDate { get; set; } = string.Empty;
 }
 
 /// <summary>

@@ -13,6 +13,12 @@ A Jellyfin plugin that finds wrestling events and weekly TV episodes and downloa
 3. It's saved as `<Library>/Raw/Season 2024/WWE Raw - 2024-03-04.mkv`.
 4. Or choose **A month** or **A whole year**: it gets the real air dates from TVmaze, searches each episode, ticks the ones with a sure match (you can change the pick for any date or untick it), then **Download ticked** queues them all.
 
+**Built-in catalogue**
+- About 4,400 dated shows and PPVs from the Wrestling Chronology app's community catalogue are built in: WWF/WWE 1995–2005 (Raw, SmackDown, Heat, PPVs), WCW 1983–2001 (Nitro, Thunder, Saturday Night, Worldwide, Clash of the Champions, PPVs…), ECW 1995–2005 and TNA 2002–2015.
+- Catalogue matches are checked first and shown at the top with a **Catalogue** badge; they're known to be the right show and date.
+- Month/year searches skip the web for dates the catalogue already has, so old shows are quick. Both can be switched off in Settings.
+- The catalogue is links and metadata only; the videos stay on their hosts (mostly Internet Archive). Rebuild it with `tools/build_catalogue.py`.
+
 **Both**
 - Every result shows its source, uploader, **length** and a **direct link**, so you can check it first. Short clips and highlights are hidden (tick *Show hidden results* to see them).
 - **Save to**: pick a library, then a folder inside it (e.g. `Raw`, `SmackDown`, `PPVs`) or create a new one. A preview shows the exact file name before you download. Your choices are remembered.

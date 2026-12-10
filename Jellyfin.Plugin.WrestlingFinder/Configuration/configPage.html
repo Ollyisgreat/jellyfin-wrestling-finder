@@ -40,6 +40,7 @@
         #WrestlingFinderPage .wf-ep .wf-info { flex: 1; min-width: 0; }
         #WrestlingFinderPage .wf-ep select { max-width: 100%; width: 100%; margin-top: .35em; background: #292929; color: inherit; border: 1px solid rgba(255,255,255,.2); border-radius: 4px; padding: .35em; font: inherit; font-size: .9em; }
         #WrestlingFinderPage .wf-ok { color: #81c784; }
+        #WrestlingFinderPage .wf-cat { background: #6a1b9a; color: #fff; }
         @media (max-width: 600px) { #WrestlingFinderPage .wf-result { flex-wrap: wrap; } #WrestlingFinderPage .wf-result img { width: 110px; height: 62px; } }
     </style>
 
@@ -166,6 +167,8 @@
                     <div class="inputContainer">
                         <input is="emby-input" type="number" id="MaxHeight" label="Max video quality (height, e.g. 1080)" min="144" />
                     </div>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="UseCatalogue" /><span>Use the built-in catalogue (Wrestling Chronology: WWF/WWE, WCW, ECW, TNA)</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="CatalogueOnlyWhenFound" /><span>Month/year searches: skip the web for dates the catalogue already has (much faster)</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchYouTube" /><span>Search YouTube</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchInternetArchive" /><span>Search Internet Archive</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchDailymotion" /><span>Search Dailymotion</span></label>
@@ -201,7 +204,7 @@
             var page = document.querySelector('#WrestlingFinderPage');
             var textFields = ['YtDlpPath', 'FfmpegPath', 'YouTubeCookies'];
             var numFields = ['MinDurationMinutes', 'MinEpisodeMinutes', 'ResultsPerSource', 'MaxHeight'];
-            var boolFields = ['SearchYouTube', 'SearchInternetArchive', 'SearchDailymotion', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
+            var boolFields = ['UseCatalogue', 'CatalogueOnlyWhenFound', 'SearchYouTube', 'SearchInternetArchive', 'SearchDailymotion', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
             var NEW_SUB = '__new__';
 
             var state = {
@@ -431,7 +434,7 @@
                 if (ep.Results.length) {
                     html += '<select class="wf-ep-pick">' + ep.Results.map(function (r, i) {
                         return '<option value="' + i + '"' + (i === row.pick ? ' selected' : '') + '>' +
-                            esc((r.Viable ? '✓ ' : '') + fmtDuration(r.DurationSeconds) + ' · ' + r.Source + ' · ' + r.Title) + '</option>';
+                            esc((r.Viable ? '✓ ' : '') + fmtDuration(r.DurationSeconds) + ' · ' + r.Source + (r.FromCatalogue ? '' : ' · ' + r.Title)) + '</option>';
                     }).join('') + '</select>';
                     var cur = ep.Results[row.pick >= 0 ? row.pick : 0];
                     html += '<div class="wf-meta"><a class="wf-link wf-ep-open" href="' + esc(safeUrl(cur.Url)) + '" target="_blank" rel="noopener">Open video</a>' +
@@ -633,6 +636,7 @@
                         '<div class="wf-info">' +
                         '<a href="' + esc(safeUrl(r.Url)) + '" target="_blank" rel="noopener">' + esc(r.Title) + '</a>' +
                         '<div class="wf-meta">' +
+                        (r.FromCatalogue ? '<span class="wf-badge wf-cat">Catalogue</span>' : '') +
                         (r.Viable ? '<span class="wf-badge wf-good">Looks right</span>' : '') +
                         '<span class="wf-badge">' + esc(r.Source) + '</span>' +
                         '<strong>' + esc(fmtDuration(r.DurationSeconds)) + '</strong>' +

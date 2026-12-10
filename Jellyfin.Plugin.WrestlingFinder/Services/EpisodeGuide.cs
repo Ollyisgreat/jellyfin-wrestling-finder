@@ -36,14 +36,17 @@ public class EpisodeGuide
 
     private readonly ConcurrentDictionary<string, (DateTime Fetched, List<GuideEpisode> Episodes, string ShowName)> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ILogger<EpisodeGuide> _logger;
+    private readonly CatalogueService _catalogue;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EpisodeGuide"/> class.
     /// </summary>
     /// <param name="logger">Logger.</param>
-    public EpisodeGuide(ILogger<EpisodeGuide> logger)
+    /// <param name="catalogue">Built-in catalogue.</param>
+    public EpisodeGuide(ILogger<EpisodeGuide> logger, CatalogueService catalogue)
     {
         _logger = logger;
+        _catalogue = catalogue;
     }
 
     /// <summary>
@@ -62,13 +65,21 @@ public class EpisodeGuide
             to = today;
         }
 
+        // Dates the built-in catalogue has (these are known to have a video).
+        var catalogue = _catalogue.EpisodeDates(show, from, to);
+
         var (all, tvmazeName) = await GetTvMazeAsync(show, cancellationToken).ConfigureAwait(false);
-        if (all.Count > 0)
+        if (all.Count > 0 || catalogue.Count > 0)
         {
-            var inRange = all.Where(e => e.Date >= from && e.Date <= to)
-                .GroupBy(e => e.Date).Select(g => g.First())
+            var merged = all.Where(e => e.Date >= from && e.Date <= to)
+                .Concat(catalogue)
+                .GroupBy(e => e.Date)
+                .Select(g => g.FirstOrDefault(x => x.Title.Length > 0) ?? g.First())
                 .OrderBy(e => e.Date).ToList();
-            return (inRange, "TVmaze (" + tvmazeName + ")");
+            var source = all.Count > 0 && catalogue.Count > 0 ? "TVmaze (" + tvmazeName + ") + catalogue"
+                : all.Count > 0 ? "TVmaze (" + tvmazeName + ")"
+                : "the catalogue";
+            return (merged, source);
         }
 
         if (UsualDay.TryGetValue(show, out var day))

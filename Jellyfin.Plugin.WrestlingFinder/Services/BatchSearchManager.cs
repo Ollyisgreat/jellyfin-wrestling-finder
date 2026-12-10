@@ -136,7 +136,7 @@ public class BatchSearchManager
                 ct.ThrowIfCancellationRequested();
                 ep.Status = "Searching";
                 var date = DateTime.ParseExact(ep.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                var results = await _search.SearchEpisodeAsync(batch.Show, date, ct).ConfigureAwait(false);
+                var results = await _search.SearchEpisodeAsync(batch.Show, date, ct, Plugin.Instance?.Configuration.CatalogueOnlyWhenFound ?? true).ConfigureAwait(false);
 
                 // Keep the matches plus a few near-misses, so you can still pick by hand.
                 ep.Results = results.Where(r => r.Viable).Take(6)

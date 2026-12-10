@@ -68,6 +68,16 @@ public class PluginConfiguration : BasePluginConfiguration
     public int ResultsPerSource { get; set; } = 10;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the built-in catalogue (from the Wrestling Chronology app) is used.
+    /// </summary>
+    public bool UseCatalogue { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether month/year searches skip the web for dates the catalogue already has.
+    /// </summary>
+    public bool CatalogueOnlyWhenFound { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets a value indicating whether YouTube is searched.
     /// </summary>
     public bool SearchYouTube { get; set; } = true;
