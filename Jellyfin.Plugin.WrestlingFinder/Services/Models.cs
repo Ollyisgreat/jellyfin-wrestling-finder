@@ -217,3 +217,120 @@ public class BatchEpisode
     /// <summary>Gets or sets the index of the best match in <see cref="Results"/>, or -1.</summary>
     public int Best { get; set; } = -1;
 }
+
+/// <summary>
+/// A video found by scanning one of the catalogue's sources.
+/// </summary>
+public class FoundVideo
+{
+    /// <summary>Gets or sets the catalogue pack: wwe, wcw, ecw or tna.</summary>
+    public string Promotion { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the air date, yyyy-MM-dd.</summary>
+    public string Date { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the show, e.g. "Nitro" or "PPV".</summary>
+    public string Show { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the title (the event name for PPVs).</summary>
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the source type: archive or youtube.</summary>
+    public string Type { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the video URL.</summary>
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a short label, e.g. "Internet Archive · 480p".</summary>
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the length in seconds (0 if unknown).</summary>
+    public double Duration { get; set; }
+
+    /// <summary>Gets or sets the video height (0 if unknown).</summary>
+    public int Height { get; set; }
+
+    /// <summary>Gets or sets the thumbnail URL.</summary>
+    public string Thumbnail { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets where it was found (collection or playlist name).</summary>
+    public string FoundIn { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// One place the catalogue scan looks: an Internet Archive collection or a YouTube playlist.
+/// </summary>
+public class ScanSource
+{
+    /// <summary>Gets or sets "archive" or "youtube".</summary>
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the catalogue pack: wwe, wcw, ecw or tna.</summary>
+    public string Promotion { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the collection or playlist id.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets its name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the show everything in it belongs to (empty = work it out per video).</summary>
+    public string Show { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the date order for all-number dates: MDY or DMY.</summary>
+    public string Order { get; set; } = "MDY";
+
+    /// <summary>Gets or sets the year everything in it is from, if known.</summary>
+    public int? Year { get; set; }
+
+    /// <summary>Gets or sets how many recent videos to check (YouTube).</summary>
+    public int Limit { get; set; } = 150;
+
+    /// <summary>Gets or sets the files the app had already catalogued.</summary>
+    public HashSet<string> Known { get; set; } = new();
+}
+
+/// <summary>
+/// Progress of a catalogue scan.
+/// </summary>
+public class ScanStatus
+{
+    /// <summary>Gets or sets the state: Idle, Scanning, Paused, Cancelled, Finished.</summary>
+    public string State { get; set; } = "Idle";
+
+    /// <summary>Gets or sets the number of places to check.</summary>
+    public int Total { get; set; }
+
+    /// <summary>Gets or sets the number checked so far.</summary>
+    public int Done { get; set; }
+
+    /// <summary>Gets or sets how many new videos were found.</summary>
+    public int Found { get; set; }
+
+    /// <summary>Gets or sets how many new files were skipped because no date or event could be worked out.</summary>
+    public int Undated { get; set; }
+
+    /// <summary>Gets or sets how many places couldn't be reached.</summary>
+    public int Failed { get; set; }
+
+    /// <summary>Gets or sets what it's looking at now.</summary>
+    public string Current { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets when the scan started.</summary>
+    public DateTime? Started { get; set; }
+
+    /// <summary>Gets or sets when the scan ended.</summary>
+    public DateTime? Ended { get; set; }
+
+    /// <summary>Gets or sets the most recent finds (newest first), for display.</summary>
+    public List<FoundVideo> Recent { get; set; } = new();
+
+    /// <summary>Gets or sets the catalogue's size: shows/events.</summary>
+    public int CatalogueShows { get; set; }
+
+    /// <summary>Gets or sets the catalogue's size: videos.</summary>
+    public int CatalogueVideos { get; set; }
+
+    /// <summary>Gets or sets how many catalogue videos came from scans.</summary>
+    public int CatalogueFound { get; set; }
+}

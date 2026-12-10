@@ -17,7 +17,8 @@ A Jellyfin plugin that finds wrestling events and weekly TV episodes and downloa
 - About 4,400 dated shows and PPVs from the Wrestling Chronology app's community catalogue are built in: WWF/WWE 1995–2005 (Raw, SmackDown, Heat, PPVs), WCW 1983–2001 (Nitro, Thunder, Saturday Night, Worldwide, Clash of the Champions, PPVs…), ECW 1995–2005 and TNA 2002–2015.
 - Catalogue matches are checked first and shown at the top with a **Catalogue** badge; they're known to be the right show and date.
 - Month/year searches skip the web for dates the catalogue already has, so old shows are quick. Both can be switched off in Settings.
-- The catalogue is links and metadata only; the videos stay on their hosts (mostly Internet Archive). Rebuild it with `tools/build_catalogue.py`.
+- **Scan for new videos** (in the Catalogue panel) goes through the app's own source list (about 370 Internet Archive collections and its official YouTube playlists) and adds uploads the catalogue doesn't have yet. It reads dates from file names (98% correct in testing; anything it can't date is skipped, not guessed). It only runs when you press the button, and you can pause, resume or cancel it; finds are kept.
+- The catalogue is links and metadata only; the videos stay on their hosts (mostly Internet Archive). Rebuild it from a newer APK with `tools/build_catalogue.py`.
 
 **Both**
 - Every result shows its source, uploader, **length** and a **direct link**, so you can check it first. Short clips and highlights are hidden (tick *Show hidden results* to see them).

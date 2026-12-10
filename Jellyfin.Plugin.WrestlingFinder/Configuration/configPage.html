@@ -150,6 +150,24 @@
                 <div id="wfJobs"><div class="wf-status">No downloads yet.</div></div>
             </div>
 
+            <!-- Catalogue scan -->
+            <details class="wf-card" id="wfCatCard">
+                <summary style="cursor:pointer; font-size:1.15em">Catalogue <span id="wfCatSummary" style="opacity:.7; font-size:.8em"></span></summary>
+                <div style="margin-top:.8em">
+                    <div class="wf-meta">The built-in Wrestling Chronology catalogue. <b>Scan for new videos</b> checks the app's ~370 Internet Archive collections and official YouTube playlists for uploads it doesn't have yet. It only runs when you press the button.</div>
+                    <div class="wf-row" style="margin-top:.8em">
+                        <button is="emby-button" type="button" class="raised button-submit" id="wfScanStart"><span>Scan for new videos</span></button>
+                        <button is="emby-button" type="button" class="raised wf-hidden" id="wfScanPause"><span>Pause</span></button>
+                        <button is="emby-button" type="button" class="raised wf-hidden" id="wfScanResume"><span>Resume</span></button>
+                        <button is="emby-button" type="button" class="raised wf-hidden" id="wfScanCancel"><span>Cancel</span></button>
+                    </div>
+                    <div class="wf-meta" id="wfScanInfo" style="margin-top:.6em"></div>
+                    <div class="wf-bar"><div id="wfScanBar" style="width:0%"></div></div>
+                    <div id="wfScanRecent" style="margin-top:.6em"></div>
+                    <div class="wf-meta" style="margin-top:.8em"><a href="#" class="wf-link" id="wfScanClear">Forget videos found by scans</a></div>
+                </div>
+            </details>
+
             <!-- Settings -->
             <details class="wf-card">
                 <summary style="cursor:pointer; font-size:1.15em">Settings</summary>
@@ -359,6 +377,7 @@
             // ---------- Many episodes ----------
             function startBatch(show, year, month) {
                 stopBatchPolling();
+                if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
                 $('#wfResultsCard').classList.add('wf-hidden');
                 $('#wfBatchCard').classList.remove('wf-hidden');
                 $('#wfBatchTitle').textContent = 'Looking up episodes…';
@@ -701,6 +720,48 @@
             }
             $('#wfClearJobs').addEventListener('click', function () { apiPost('WrestlingFinder/Jobs/Clear').then(refreshJobs); });
 
+            // ---------- Catalogue scan ----------
+            var scanTimer = null;
+            function renderScan(st) {
+                $('#wfCatSummary').textContent = '· ' + st.CatalogueShows + ' shows & events, ' + st.CatalogueVideos + ' videos' +
+                    (st.CatalogueFound ? ' (' + st.CatalogueFound + ' found by scans)' : '');
+                var running = st.State === 'Scanning' || st.State === 'Paused';
+                $('#wfScanStart').classList.toggle('wf-hidden', running);
+                $('#wfScanPause').classList.toggle('wf-hidden', st.State !== 'Scanning');
+                $('#wfScanResume').classList.toggle('wf-hidden', st.State !== 'Paused');
+                $('#wfScanCancel').classList.toggle('wf-hidden', !running);
+                var info = '';
+                if (st.State !== 'Idle') {
+                    info = (st.State === 'Scanning' ? 'Scanning' : st.State) + ': checked ' + st.Done + ' of ' + st.Total +
+                        ' · ' + st.Found + ' new video' + (st.Found === 1 ? '' : 's') +
+                        (st.Undated ? ' · ' + st.Undated + ' skipped (couldn\'t tell the date)' : '') +
+                        (st.Failed ? ' · ' + st.Failed + ' unreachable' : '') +
+                        (st.Current && running ? ' · now: ' + st.Current : '');
+                    if (st.State === 'Cancelled') info += ' · videos found before cancelling were kept';
+                }
+                $('#wfScanInfo').textContent = info;
+                $('#wfScanBar').style.width = (st.Total ? Math.round(100 * st.Done / st.Total) : 0) + '%';
+                $('#wfScanRecent').innerHTML = (st.Recent || []).length
+                    ? '<div class="wf-meta" style="margin-bottom:.3em">Latest finds:</div>' + st.Recent.slice(0, 15).map(function (f) {
+                        return '<div class="wf-meta">' + esc(f.Date) + ' · <b>' + esc(f.Promotion.toUpperCase() + ' ' + (f.Show === 'PPV' ? f.Title : f.Show)) + '</b> · ' +
+                            '<a class="wf-link" href="' + esc(safeUrl(f.Url)) + '" target="_blank" rel="noopener">' + esc(f.Label) + '</a> · ' + esc(f.FoundIn) + '</div>';
+                    }).join('')
+                    : '';
+                if (running && !scanTimer) scanTimer = setInterval(loadScan, 2000);
+                if (!running && scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+            }
+            function loadScan() { apiGet('WrestlingFinder/CatalogueScan').then(renderScan).catch(function () { }); }
+            function scanAction(a) { return apiPost('WrestlingFinder/CatalogueScan/' + a, {}).then(renderScan).catch(function (e) { errText(e).then(function (t) { Dashboard.alert(t); }); }); }
+            $('#wfScanStart').addEventListener('click', function () { scanAction('Start'); });
+            $('#wfScanPause').addEventListener('click', function () { scanAction('Pause'); });
+            $('#wfScanResume').addEventListener('click', function () { scanAction('Resume'); });
+            $('#wfScanCancel').addEventListener('click', function () { scanAction('Cancel'); });
+            $('#wfScanClear').addEventListener('click', function (ev) {
+                ev.preventDefault();
+                if (window.confirm && !window.confirm('Forget every video found by scans? The built-in catalogue stays.')) return;
+                scanAction('ClearFound');
+            });
+
             // ---------- Settings ----------
             function loadFolders() {
                 return apiGet('WrestlingFinder/Folders').then(function (d) {
@@ -737,6 +798,7 @@
                 loadSettings();
                 loadFolders();
                 loadShowList();
+                loadScan();
                 refreshJobs();
                 if (pollTimer) clearInterval(pollTimer);
                 pollTimer = setInterval(refreshJobs, 3000);
@@ -745,6 +807,7 @@
                 if (pollTimer) clearInterval(pollTimer);
                 pollTimer = null;
                 stopBatchPolling();
+                if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
             });
         })();
     </script>

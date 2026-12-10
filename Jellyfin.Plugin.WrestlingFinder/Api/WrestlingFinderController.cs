@@ -24,6 +24,8 @@ public class WrestlingFinderController : ControllerBase
     private readonly DownloadManager _downloads;
     private readonly YtDlpLocator _ytDlp;
     private readonly BatchSearchManager _batches;
+    private readonly CatalogueScanner _scanner;
+    private readonly CatalogueService _catalogue;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="WrestlingFinderController"/> class.
@@ -33,8 +35,12 @@ public class WrestlingFinderController : ControllerBase
     /// <param name="downloads">Download manager.</param>
     /// <param name="ytDlp">yt-dlp locator.</param>
     /// <param name="batches">Batch search manager.</param>
-    public WrestlingFinderController(EventResolver resolver, VideoSearchService search, DownloadManager downloads, YtDlpLocator ytDlp, BatchSearchManager batches)
+    /// <param name="scanner">Catalogue scanner.</param>
+    /// <param name="catalogue">Catalogue.</param>
+    public WrestlingFinderController(EventResolver resolver, VideoSearchService search, DownloadManager downloads, YtDlpLocator ytDlp, BatchSearchManager batches, CatalogueScanner scanner, CatalogueService catalogue)
     {
+        _scanner = scanner;
+        _catalogue = catalogue;
         _batches = batches;
         _resolver = resolver;
         _search = search;
@@ -156,6 +162,37 @@ public class WrestlingFinderController : ControllerBase
     {
         _batches.Cancel(id);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Gets the catalogue scan's progress and the catalogue's size.
+    /// </summary>
+    /// <returns>Status.</returns>
+    [HttpGet("CatalogueScan")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<ScanStatus> CatalogueScanStatus() => _scanner.Status();
+
+    /// <summary>
+    /// Starts, pauses, resumes or cancels the catalogue scan.
+    /// </summary>
+    /// <param name="action">Start, Pause, Resume, Cancel or ClearFound.</param>
+    /// <returns>Status.</returns>
+    [HttpPost("CatalogueScan/{action}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public ActionResult<ScanStatus> CatalogueScanAction([FromRoute] string action)
+    {
+        switch (action.ToLowerInvariant())
+        {
+            case "start": _scanner.Start(); break;
+            case "pause": _scanner.Pause(); break;
+            case "resume": _scanner.Resume(); break;
+            case "cancel": _scanner.Cancel(); break;
+            case "clearfound": _catalogue.ClearFound(); break;
+            default: return BadRequest("Unknown action.");
+        }
+
+        return _scanner.Status();
     }
 
     /// <summary>

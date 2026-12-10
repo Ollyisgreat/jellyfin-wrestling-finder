@@ -20,7 +20,9 @@ public class CatalogueService
     private static readonly string[] EventShows = { "ppv", "clash of the champions", "weekly ppv" };
 
     private readonly ILogger<CatalogueService> _logger;
-    private readonly Lazy<List<CatalogueEntry>> _entries;
+    private readonly object _lock = new();
+    private List<CatalogueEntry>? _entries;
+    private HashSet<string> _urls = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CatalogueService"/> class.
@@ -29,8 +31,46 @@ public class CatalogueService
     public CatalogueService(ILogger<CatalogueService> logger)
     {
         _logger = logger;
-        _entries = new Lazy<List<CatalogueEntry>>(Load);
     }
+
+    /// <summary>
+    /// Gets how many shows and events the catalogue has, and how many of their videos were found by scanning.
+    /// </summary>
+    public (int Shows, int Videos, int Found) Counts
+    {
+        get
+        {
+            var all = Entries;
+            return (all.Count, all.Sum(e => e.Sources.Count), all.Sum(e => e.Sources.Count(s => s.Discovered)));
+        }
+    }
+
+    // Copy-on-write: searches read a snapshot while a scan adds to it.
+    private List<CatalogueEntry> Entries
+    {
+        get
+        {
+            if (_entries != null)
+            {
+                return _entries;
+            }
+
+            lock (_lock)
+            {
+                if (_entries == null)
+                {
+                    var list = Load();
+                    MergeDiscovered(list, LoadDiscovered());
+                    _urls = list.SelectMany(e => e.Sources).Select(x => NormaliseUrl(x.Url)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    _entries = list;
+                }
+
+                return _entries;
+            }
+        }
+    }
+
+    private static string DiscoveredPath => Path.Combine(Plugin.Instance!.DataFolderPath, "catalogue-found.json");
 
     private static bool Enabled => Plugin.Instance?.Configuration.UseCatalogue ?? true;
 
@@ -98,7 +138,7 @@ public class CatalogueService
         }
 
         var results = new List<VideoResult>();
-        foreach (var e in _entries.Value)
+        foreach (var e in Entries)
         {
             if (!IsEventShow(e.Show) || (promo != null && promo != e.Promotion))
             {
@@ -138,6 +178,236 @@ public class CatalogueService
         return results.OrderByDescending(r => r.Score).ThenBy(r => r.CatalogueDate, StringComparer.Ordinal).Take(40).ToList();
     }
 
+    /// <summary>
+    /// Gets a value indicating whether this video link is already in the catalogue.
+    /// </summary>
+    /// <param name="url">Video URL.</param>
+    /// <returns>True if known.</returns>
+    public bool HasUrl(string url)
+    {
+        _ = Entries;
+        lock (_lock)
+        {
+            return _urls.Contains(NormaliseUrl(url));
+        }
+    }
+
+    /// <summary>
+    /// Finds the catalogue event a PPV file name refers to, e.g. "WWF In Your House Bad Blood 1997" → Badd Blood (1997-10-05).
+    /// Returns null if nothing fits, or if several events fit equally (it doesn't guess).
+    /// </summary>
+    /// <param name="promotion">Catalogue pack (wwe, wcw, ecw, tna).</param>
+    /// <param name="name">Event name from the file name or title.</param>
+    /// <param name="year">Year, if known.</param>
+    /// <returns>The event's date and title, or null.</returns>
+    public (DateTime Date, string Title, string Show)? MatchEventName(string promotion, string name, int? year)
+    {
+        var wanted = FileNameDates.EventWords(name);
+        if (wanted.Count == 0)
+        {
+            return null;
+        }
+
+        var scored = new List<(double Score, CatalogueEntry Entry)>();
+        foreach (var e in Entries)
+        {
+            if (e.Promotion != promotion || !IsEventShow(e.Show) || (year != null && e.Date.Year != year))
+            {
+                continue;
+            }
+
+            var words = FileNameDates.EventWords(e.Title);
+            if (words.Count == 0)
+            {
+                continue;
+            }
+
+            var common = words.Intersect(wanted).Count();
+            double ofTitle = (double)common / words.Count, ofName = (double)common / wanted.Count;
+            if (ofTitle >= 0.6 && ofName >= 0.5)
+            {
+                scored.Add((ofTitle + ofName, e));
+            }
+        }
+
+        if (scored.Count == 0)
+        {
+            return null;
+        }
+
+        var top = scored.Max(x => x.Score);
+        var best = scored.Where(x => Math.Abs(x.Score - top) < 1e-9).Select(x => x.Entry).ToList();
+        if (best.Select(e => e.Date).Distinct().Count() > 1)
+        {
+            return null;
+        }
+
+        return (best[0].Date, best[0].Title, best[0].Show);
+    }
+
+    /// <summary>
+    /// Gets what the catalogue has on a date for a promotion (to name a new video found for that date).
+    /// </summary>
+    /// <param name="promotion">Catalogue pack.</param>
+    /// <param name="date">Date.</param>
+    /// <param name="eventsOnly">Only PPVs / specials.</param>
+    /// <returns>The show and title, or null.</returns>
+    public (string Show, string Title)? OnDate(string promotion, DateTime date, bool eventsOnly)
+    {
+        var e = Entries.FirstOrDefault(x => x.Promotion == promotion && x.Date == date && (!eventsOnly || IsEventShow(x.Show)));
+        return e == null ? null : (e.Show, e.Title);
+    }
+
+    /// <summary>
+    /// Adds videos found by a scan and saves them, so they're kept after a restart.
+    /// </summary>
+    /// <param name="found">New videos.</param>
+    public void AddFound(IReadOnlyCollection<FoundVideo> found)
+    {
+        if (found.Count == 0)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            var current = Entries;
+            var copy = current.Select(e => e.Clone()).ToList();
+            var added = MergeDiscovered(copy, found);
+            var all = LoadDiscovered();
+            all.AddRange(added);
+            SaveDiscovered(all);
+            foreach (var f in added)
+            {
+                _urls.Add(NormaliseUrl(f.Url));
+            }
+
+            _entries = copy;
+        }
+    }
+
+    /// <summary>
+    /// Forgets every video found by scanning (the built-in catalogue stays).
+    /// </summary>
+    public void ClearFound()
+    {
+        lock (_lock)
+        {
+            try
+            {
+                File.Delete(DiscoveredPath);
+            }
+            catch (IOException ex)
+            {
+                _logger.LogWarning(ex, "Could not delete {Path}", DiscoveredPath);
+            }
+
+            _entries = null;
+        }
+    }
+
+    /// <summary>
+    /// Gets the app's list of places to scan (Internet Archive collections and official YouTube playlists).
+    /// </summary>
+    /// <returns>Sources.</returns>
+    public List<ScanSource> ScanSources()
+    {
+        var list = new List<ScanSource>();
+        var asm = typeof(CatalogueService).Assembly;
+        var name = asm.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith(".Catalogue.sources.json.gz", StringComparison.Ordinal));
+        if (name == null)
+        {
+            return list;
+        }
+
+        using var raw = asm.GetManifestResourceStream(name)!;
+        using var gz = new GZipStream(raw, CompressionMode.Decompress);
+        using var doc = JsonDocument.Parse(gz);
+        foreach (var s in doc.RootElement.GetProperty("sources").EnumerateArray())
+        {
+            list.Add(new ScanSource
+            {
+                Kind = Str(s, "kind"),
+                Promotion = Str(s, "promotion"),
+                Id = Str(s, "id"),
+                Name = Str(s, "name"),
+                Show = Str(s, "show"),
+                Order = Str(s, "order"),
+                Year = s.TryGetProperty("year", out var y) && y.ValueKind == JsonValueKind.Number ? y.GetInt32() : null,
+                Limit = s.TryGetProperty("limit", out var l) && l.ValueKind == JsonValueKind.Number ? l.GetInt32() : 150,
+                Known = s.TryGetProperty("known", out var k) ? k.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToHashSet(StringComparer.Ordinal) : new HashSet<string>()
+            });
+        }
+
+        return list;
+    }
+
+    private static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
+
+    /// <summary>
+    /// Adds found videos to the entry for their show and date (making one if needed); returns the ones actually added.
+    /// </summary>
+    private static List<FoundVideo> MergeDiscovered(List<CatalogueEntry> entries, IEnumerable<FoundVideo> found)
+    {
+        var added = new List<FoundVideo>();
+        var urls = entries.SelectMany(e => e.Sources).Select(x => NormaliseUrl(x.Url)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in found)
+        {
+            if (!DateTime.TryParseExact(f.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) || !urls.Add(NormaliseUrl(f.Url)))
+            {
+                continue;
+            }
+
+            var entry = entries.FirstOrDefault(e => e.Promotion == f.Promotion && e.Date == date && string.Equals(e.Show, f.Show, StringComparison.OrdinalIgnoreCase));
+            if (entry == null)
+            {
+                entry = new CatalogueEntry { Promotion = f.Promotion, Date = date, Show = f.Show, Title = f.Title, Duration = f.Duration, Thumbnail = f.Thumbnail };
+                entries.Add(entry);
+            }
+
+            entry.Sources.Add(new CatalogueSource { Type = f.Type, Url = f.Url, Label = f.Label, Duration = f.Duration, Height = f.Height, Discovered = true });
+            added.Add(f);
+        }
+
+        return added;
+    }
+
+    private List<FoundVideo> LoadDiscovered()
+    {
+        try
+        {
+            if (Plugin.Instance != null && File.Exists(DiscoveredPath))
+            {
+                return JsonSerializer.Deserialize<List<FoundVideo>>(File.ReadAllText(DiscoveredPath)) ?? new List<FoundVideo>();
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            _logger.LogWarning(ex, "Could not read {Path}", DiscoveredPath);
+        }
+
+        return new List<FoundVideo>();
+    }
+
+    private void SaveDiscovered(List<FoundVideo> all)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(DiscoveredPath)!);
+            var tmp = DiscoveredPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(all));
+            File.Move(tmp, DiscoveredPath, true);
+        }
+        catch (IOException ex)
+        {
+            _logger.LogError(ex, "Could not save {Path}", DiscoveredPath);
+        }
+    }
+
+    private static string NormaliseUrl(string url) =>
+        Uri.UnescapeDataString(url).Replace("https://", string.Empty, StringComparison.OrdinalIgnoreCase).Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase)
+           .Replace("www.", string.Empty, StringComparison.OrdinalIgnoreCase).TrimEnd('/');
+
     private IEnumerable<CatalogueEntry> MatchShow(string show)
     {
         var promo = PromotionOf(show);
@@ -148,7 +418,7 @@ public class CatalogueService
         }
 
         // Find the catalogue show whose name best fits: all its words must be in what was asked for.
-        var candidates = _entries.Value
+        var candidates = Entries
             .Where(e => !e.Show.Equals("PPV", StringComparison.OrdinalIgnoreCase) && (promo == null || promo == e.Promotion))
             .Select(e => (e.Promotion, e.Show))
             .Distinct()
@@ -163,7 +433,7 @@ public class CatalogueService
         }
 
         var best = candidates[0];
-        return _entries.Value.Where(e => e.Promotion == best.Promotion && e.Show == best.Show);
+        return Entries.Where(e => e.Promotion == best.Promotion && e.Show == best.Show);
     }
 
     private static IEnumerable<VideoResult> ToResults(CatalogueEntry e)
@@ -173,19 +443,21 @@ public class CatalogueService
         foreach (var s in e.Sources)
         {
             var multiPart = s.Parts > 1;
+            var scoreAdjust = s.Discovered ? -20 : 0;
             yield return new VideoResult
             {
                 Source = "Catalogue · " + (string.IsNullOrEmpty(s.Label) ? s.Type : s.Label),
                 Title = $"{name} ({date})",
                 Url = s.Url,
-                Uploader = "Wrestling Chronology catalogue",
+                Uploader = s.Discovered ? "Found by catalogue scan" : "Wrestling Chronology catalogue",
                 Thumbnail = s.Type == "youtube" && s.Url.Contains("v=", StringComparison.Ordinal)
                     ? "https://i.ytimg.com/vi/" + s.Url[(s.Url.IndexOf("v=", StringComparison.Ordinal) + 2)..] + "/mqdefault.jpg"
                     : e.Thumbnail,
                 DurationSeconds = s.Duration > 0 ? s.Duration : e.Duration,
-                Score = 200 + (s.Official ? 30 : 0) + Math.Min(s.Height, 1080) / 20 - (multiPart ? 300 : 0),
+                Score = 200 + scoreAdjust + (s.Official ? 30 : 0) + Math.Min(s.Height, 1080) / 20 - (multiPart ? 300 : 0),
                 Viable = !multiPart,
-                Note = multiPart ? $"split into {s.Parts} parts on Dailymotion; only part 1 would download" : string.Empty,
+                Note = multiPart ? $"split into {s.Parts} parts on Dailymotion; only part 1 would download"
+                    : s.Discovered ? "found by scan; date read from the file name, so check it" : string.Empty,
                 FromCatalogue = true,
                 CatalogueDate = date
             };
@@ -264,7 +536,7 @@ public class CatalogueService
     {
         var list = new List<CatalogueEntry>();
         var asm = typeof(CatalogueService).Assembly;
-        foreach (var name in asm.GetManifestResourceNames().Where(n => n.Contains(".Catalogue.", StringComparison.Ordinal) && n.EndsWith(".json.gz", StringComparison.Ordinal)))
+        foreach (var name in asm.GetManifestResourceNames().Where(n => n.Contains(".Catalogue.", StringComparison.Ordinal) && n.EndsWith(".json.gz", StringComparison.Ordinal) && !n.EndsWith(".sources.json.gz", StringComparison.Ordinal)))
         {
             try
             {
@@ -330,6 +602,13 @@ public class CatalogueService
         public string Thumbnail { get; set; } = string.Empty;
 
         public List<CatalogueSource> Sources { get; } = new();
+
+        public CatalogueEntry Clone()
+        {
+            var c = new CatalogueEntry { Promotion = Promotion, Date = Date, Show = Show, Title = Title, Duration = Duration, Thumbnail = Thumbnail };
+            c.Sources.AddRange(Sources);
+            return c;
+        }
     }
 
     private sealed class CatalogueSource
@@ -347,5 +626,7 @@ public class CatalogueService
         public int Parts { get; set; } = 1;
 
         public bool Official { get; set; }
+
+        public bool Discovered { get; set; }
     }
 }
