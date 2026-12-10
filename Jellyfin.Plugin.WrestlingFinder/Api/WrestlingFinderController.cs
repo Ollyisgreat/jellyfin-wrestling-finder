@@ -175,14 +175,15 @@ public class WrestlingFinderController : ControllerBase
     /// <summary>
     /// Starts, pauses, resumes or cancels the catalogue scan.
     /// </summary>
-    /// <param name="action">Start, Pause, Resume, Cancel or ClearFound.</param>
+    /// <param name="command">Start, Pause, Resume, Cancel or ClearFound.</param>
     /// <returns>Status.</returns>
-    [HttpPost("CatalogueScan/{action}")]
+    [HttpPost("CatalogueScan/{command}")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<ScanStatus> CatalogueScanAction([FromRoute] string action)
+    public ActionResult<ScanStatus> CatalogueScanAction([FromRoute] string command)
     {
-        switch (action.ToLowerInvariant())
+        // Note: a route value can't be called "action"; ASP.NET reserves that name and the request 404s.
+        switch ((command ?? string.Empty).ToLowerInvariant())
         {
             case "start": _scanner.Start(); break;
             case "pause": _scanner.Pause(); break;
