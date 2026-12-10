@@ -24,6 +24,7 @@ public class DownloadManager
     private readonly YtDlpLocator _ytDlp;
     private readonly FfmpegLocator _ffmpeg;
     private readonly JsRuntimeLocator _js;
+    private readonly VideoSearchService _search;
     private readonly ILibraryManager _libraryManager;
     private readonly SemaphoreSlim _concurrency = new(2, 2);
 
@@ -35,8 +36,10 @@ public class DownloadManager
     /// <param name="ffmpeg">ffmpeg locator.</param>
     /// <param name="js">JavaScript runtime locator.</param>
     /// <param name="libraryManager">Library manager.</param>
-    public DownloadManager(ILogger<DownloadManager> logger, YtDlpLocator ytDlp, FfmpegLocator ffmpeg, JsRuntimeLocator js, ILibraryManager libraryManager)
+    /// <param name="search">Video search (to find another copy if a link is dead).</param>
+    public DownloadManager(ILogger<DownloadManager> logger, YtDlpLocator ytDlp, FfmpegLocator ffmpeg, JsRuntimeLocator js, ILibraryManager libraryManager, VideoSearchService search)
     {
+        _search = search;
         _js = js;
         _logger = logger;
         _ytDlp = ytDlp;
@@ -282,18 +285,7 @@ public class DownloadManager
                 });
             }
 
-            // Internet Archive items can hold several files; take the first video only.
-            if (job.Url.Contains("archive.org", StringComparison.OrdinalIgnoreCase))
-            {
-                args.AddRange(new[] { "--playlist-items", "1" });
-            }
-            else
-            {
-                args.Add("--no-playlist");
-            }
-
-            args.Add(job.Url);
-
+            var baseArgs = args;
             Action<string> onLine = line =>
             {
                 var m = ProgressRegex.Match(line);
@@ -308,16 +300,70 @@ public class DownloadManager
                 }
             };
 
-            var (code, output) = await YtDlpLocator.RunAsync(exe, args, onLine, CancellationToken.None).ConfigureAwait(false);
-
-            // YouTube's "not a bot" check sometimes only applies to some of its player types; try others once.
-            if (code != 0 && IsBotCheck(output))
+            async Task<(int Code, string Output)> RunUrlAsync(string url)
             {
-                job.Message = "YouTube asked for a bot check, trying another way…";
-                var retryArgs = new List<string>(args);
-                retryArgs.Insert(retryArgs.Count - 1, "--extractor-args");
-                retryArgs.Insert(retryArgs.Count - 1, "youtube:player_client=tv,web_safari,mweb");
-                (code, output) = await YtDlpLocator.RunAsync(exe, retryArgs, onLine, CancellationToken.None).ConfigureAwait(false);
+                var urlArgs = new List<string>(baseArgs);
+
+                // Internet Archive items can hold several files; take the first video only.
+                if (url.Contains("archive.org", StringComparison.OrdinalIgnoreCase))
+                {
+                    urlArgs.AddRange(new[] { "--playlist-items", "1" });
+                }
+                else
+                {
+                    urlArgs.Add("--no-playlist");
+                }
+
+                urlArgs.Add(url);
+                var result = await YtDlpLocator.RunAsync(exe, urlArgs, onLine, CancellationToken.None).ConfigureAwait(false);
+
+                // YouTube's "not a bot" check sometimes only applies to some of its player types; try others once.
+                if (result.ExitCode != 0 && IsBotCheck(result.Output))
+                {
+                    job.Message = "YouTube asked for a bot check, trying another way…";
+                    urlArgs.Insert(urlArgs.Count - 1, "--extractor-args");
+                    urlArgs.Insert(urlArgs.Count - 1, "youtube:player_client=tv,web_safari,mweb");
+                    result = await YtDlpLocator.RunAsync(exe, urlArgs, onLine, CancellationToken.None).ConfigureAwait(false);
+                }
+
+                return result;
+            }
+
+            var (code, output) = await RunUrlAsync(job.Url).ConfigureAwait(false);
+
+            // Dead link (taken down, private, 403/404)? Wait and try once more, then try other copies of the same show.
+            if (code != 0 && IsUnavailable(output))
+            {
+                job.Message = "That copy didn't load (" + UnavailableReason(output) + "). Trying again in 20 seconds…";
+                await Task.Delay(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+                DeletePartials(job);
+                (code, output) = await RunUrlAsync(job.Url).ConfigureAwait(false);
+            }
+
+            if (code != 0 && IsUnavailable(output))
+            {
+                var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { job.Url };
+                job.Message = "That copy is gone (" + UnavailableReason(output) + "). Looking for another copy…";
+                var alternatives = await FindAlternativesAsync(job, tried).ConfigureAwait(false);
+                if (alternatives.Count == 0)
+                {
+                    output += "\nERROR: That copy is no longer available (" + UnavailableReason(output) + ") and no other copy was found. Try searching for it again later.";
+                }
+
+                foreach (var alt in alternatives)
+                {
+                    DeletePartials(job);
+                    job.Progress = 0;
+                    job.Message = "Trying another copy: " + alt.Source + "…";
+                    _logger.LogInformation("{Name}: {OldUrl} unavailable, trying {NewUrl}", job.BaseName, job.Url, alt.Url);
+                    job.Url = alt.Url;
+                    job.Request.Url = alt.Url;
+                    (code, output) = await RunUrlAsync(alt.Url).ConfigureAwait(false);
+                    if (code == 0 || !IsUnavailable(output))
+                    {
+                        break;
+                    }
+                }
             }
 
             if (code != 0)
@@ -361,6 +407,69 @@ public class DownloadManager
         finally
         {
             _concurrency.Release();
+        }
+    }
+
+    private static readonly Regex UnavailableRegex = new(
+        @"HTTP Error (403|404|410)|Video unavailable|This video (is private|has been removed|is no longer available)|Private video|no longer available|account associated with this video has been terminated|removed for violating|copyright (claim|grounds)|not available in your country|blocked it in your country|item is not available|Unable to download webpage: HTTP Error",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static bool IsUnavailable(string output) => !IsBotCheck(output) && UnavailableRegex.IsMatch(output);
+
+    private static string UnavailableReason(string output)
+    {
+        var m = Regex.Match(output, @"HTTP Error (\d{3})");
+        if (m.Success)
+        {
+            return "error " + m.Groups[1].Value;
+        }
+
+        return Regex.IsMatch(output, "private", RegexOptions.IgnoreCase) ? "private"
+            : Regex.IsMatch(output, "country", RegexOptions.IgnoreCase) ? "blocked in your country"
+            : "removed";
+    }
+
+    private static void DeletePartials(DownloadJob job)
+    {
+        try
+        {
+            if (Directory.Exists(job.OutputFolder))
+            {
+                foreach (var f in Directory.EnumerateFiles(job.OutputFolder, job.BaseName + ".*"))
+                {
+                    File.Delete(f);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Finds other copies of the same show/event that look right (catalogue first, then the web).
+    /// </summary>
+    private async Task<List<VideoResult>> FindAlternativesAsync(DownloadJob job, HashSet<string> tried)
+    {
+        try
+        {
+            List<VideoResult> results;
+            if (job.Request.Mode == "episode"
+                && DateTime.TryParseExact(job.Request.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            {
+                results = await _search.SearchEpisodeAsync(ShowNames.Resolve(job.Request.Name), date, CancellationToken.None).ConfigureAwait(false);
+            }
+            else
+            {
+                results = await _search.SearchAsync(job.Request.Name, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return results.Where(r => r.Viable && !tried.Contains(r.Url)).Take(4).ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Couldn't look for another copy of {Name}", job.BaseName);
+            return new List<VideoResult>();
         }
     }
 
