@@ -124,7 +124,6 @@ public class VideoSearchService
     private static string NormaliseUrl(string url) =>
         url.Replace("https://", string.Empty, StringComparison.OrdinalIgnoreCase).Replace("http://", string.Empty, StringComparison.OrdinalIgnoreCase)
            .Replace("www.", string.Empty, StringComparison.OrdinalIgnoreCase).TrimEnd('/');
-    }
 
     private async Task<List<VideoResult>> RunSourcesAsync(IEnumerable<string> youTubeQueries, string archiveQuery, IEnumerable<string> dailymotionQueries, CancellationToken ct)
     {
