@@ -177,6 +177,7 @@
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchInternetArchive" /><span>Search Internet Archive</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchYouTube" /><span>Search YouTube</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchDailymotion" /><span>Search Dailymotion</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchOkRu" /><span>Search OK.ru</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ArchiveOnlyWhenFound" /><span>Season/series searches: skip YouTube and Dailymotion when Internet Archive has the episode (much faster)</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ScanLibraryAfterDownload" /><span>Scan libraries when a download finishes</span></label>
                     <div class="inputContainer">
@@ -207,7 +208,7 @@
             var page = document.querySelector('#TvShowFinderPage');
             var textFields = ['YtDlpPath', 'FfmpegPath', 'YouTubeCookies'];
             var numFields = ['MinLengthPercent', 'ArchiveItemsToCheck', 'ResultsPerSource', 'MaxHeight'];
-            var boolFields = ['SearchInternetArchive', 'SearchYouTube', 'SearchDailymotion', 'ArchiveOnlyWhenFound', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
+            var boolFields = ['SearchInternetArchive', 'SearchYouTube', 'SearchDailymotion', 'SearchOkRu', 'ArchiveOnlyWhenFound', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
             var NEW_SUB = '__new__';
             var state = { mode: 'one', details: null, folders: [], remembered: {}, results: [], current: null, batch: null, batchRows: {}, batchTimer: null };
             var pollTimer = null, previewTimer = null;

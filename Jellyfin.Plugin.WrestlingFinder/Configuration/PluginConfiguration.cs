@@ -93,6 +93,11 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool SearchDailymotion { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether OK.ru is searched.
+    /// </summary>
+    public bool SearchOkRu { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets a value indicating whether a library scan runs after each download.
     /// </summary>
     public bool ScanLibraryAfterDownload { get; set; } = true;

@@ -190,6 +190,7 @@
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchYouTube" /><span>Search YouTube</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchInternetArchive" /><span>Search Internet Archive</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchDailymotion" /><span>Search Dailymotion</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="SearchOkRu" /><span>Search OK.ru</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ScanLibraryAfterDownload" /><span>Scan libraries when a download finishes</span></label>
                     <div class="inputContainer">
                         <label for="YouTubeCookies" style="display:block; margin-bottom:.4em">YouTube cookies (fixes "Sign in to confirm you're not a bot")</label>
@@ -222,7 +223,7 @@
             var page = document.querySelector('#WrestlingFinderPage');
             var textFields = ['YtDlpPath', 'FfmpegPath', 'YouTubeCookies'];
             var numFields = ['MinDurationMinutes', 'MinEpisodeMinutes', 'ResultsPerSource', 'MaxHeight'];
-            var boolFields = ['UseCatalogue', 'CatalogueOnlyWhenFound', 'SearchYouTube', 'SearchInternetArchive', 'SearchDailymotion', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
+            var boolFields = ['UseCatalogue', 'CatalogueOnlyWhenFound', 'SearchYouTube', 'SearchInternetArchive', 'SearchDailymotion', 'SearchOkRu', 'ScanLibraryAfterDownload', 'AutoInstallYtDlp'];
             var NEW_SUB = '__new__';
 
             var state = {

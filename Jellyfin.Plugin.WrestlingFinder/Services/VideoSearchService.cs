@@ -146,6 +146,11 @@ public class VideoSearchService
             tasks.Add(Safe("Dailymotion", () => SearchDailymotionAsync(dailymotionQueries, n, ct)));
         }
 
+        if (config.SearchOkRu)
+        {
+            tasks.Add(Safe("OK.ru", () => SearchOkRuAsync(dailymotionQueries, Math.Min(n, 8), ct)));
+        }
+
         return (await Task.WhenAll(tasks).ConfigureAwait(false)).SelectMany(x => x)
             .GroupBy(r => r.Url, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
             .ToList();
@@ -470,6 +475,11 @@ public class VideoSearchService
             // leave duration unknown
         }
     }
+
+    private async Task<List<VideoResult>> SearchOkRuAsync(IEnumerable<string> queries, int n, CancellationToken ct) =>
+        (await OkRuSearch.SearchAsync(_ytDlp, queries, n, ct).ConfigureAwait(false))
+            .Select(v => new VideoResult { Source = "OK.ru", Title = v.Title, Url = v.Url, DurationSeconds = v.Duration, Thumbnail = v.Thumbnail, Uploader = v.Uploader })
+            .ToList();
 
     private static async Task<List<VideoResult>> SearchDailymotionAsync(IEnumerable<string> queries, int n, CancellationToken ct)
     {

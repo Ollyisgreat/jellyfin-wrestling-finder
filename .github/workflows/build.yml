@@ -102,7 +102,7 @@ jobs:
           WF_ZIP="wrestling-finder_$VERSION.zip"
           WF_NAME="Wrestling Finder"
           WF_OVERVIEW="Find and download wrestling events and TV episodes"
-          WF_DESC="Type a wrestling event or a show and air date, find the full video on YouTube / Internet Archive / Dailymotion and download your pick into a library folder of your choice."
+          WF_DESC="Type a wrestling event or a show and air date, find the full video on YouTube / Internet Archive / Dailymotion / OK.ru and download your pick into a library folder of your choice."
           package out Jellyfin.Plugin.WrestlingFinder.dll "$WF_ZIP" "$PLUGIN_GUID" "$WF_NAME" "$WF_OVERVIEW" "$WF_DESC" "$TARGET_ABI"
 
           UDL_ZIP="url-downloader_$VERSION.zip"
@@ -121,7 +121,7 @@ jobs:
           TSF_ZIP="tv-show-finder_$VERSION.zip"
           TSF_NAME="TV Show Finder"
           TSF_OVERVIEW="Find and download episodes of classic TV shows"
-          TSF_DESC="Pick a show, then find one episode, a season, the whole series or just the episodes missing from your library on Internet Archive, YouTube and Dailymotion, and download them named Show - S01E01."
+          TSF_DESC="Pick a show, then find one episode, a season, the whole series or just the episodes missing from your library on Internet Archive, YouTube, Dailymotion and OK.ru, and download them named Show - S01E01."
           package out-tsf Jellyfin.Plugin.TvShowFinder.dll "$TSF_ZIP" "$TSF_GUID" "$TSF_NAME" "$TSF_OVERVIEW" "$TSF_DESC" "$TARGET_ABI"
 
           {

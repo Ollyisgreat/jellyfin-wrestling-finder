@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.TvShowFinder.Services;
 
 /// <summary>
-/// Finds videos of one episode: inside the show's Internet Archive uploads first, then YouTube and Dailymotion.
+/// Finds videos of one episode: inside the show's Internet Archive uploads first, then YouTube, Dailymotion and OK.ru.
 /// </summary>
 public class EpisodeSearchService
 {
@@ -93,6 +93,13 @@ public class EpisodeSearchService
         if (config.SearchDailymotion)
         {
             tasks.Add(Safe("Dailymotion", () => SearchDailymotionAsync(queries, n, cancellationToken)));
+        }
+
+        if (config.SearchOkRu)
+        {
+            tasks.Add(Safe("OK.ru", async () => (await OkRuSearch.SearchAsync(_ytDlp, queries, Math.Min(n, 8), cancellationToken).ConfigureAwait(false))
+                .Select(v => new VideoResult { Source = "OK.ru", Title = v.Title, Url = v.Url, DurationSeconds = v.Duration, Thumbnail = v.Thumbnail, Uploader = v.Uploader })
+                .ToList()));
         }
 
         foreach (var r in (await Task.WhenAll(tasks).ConfigureAwait(false)).SelectMany(x => x)

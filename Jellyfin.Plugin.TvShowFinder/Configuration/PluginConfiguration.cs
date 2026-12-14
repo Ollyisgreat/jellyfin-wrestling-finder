@@ -34,6 +34,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets a value indicating whether Dailymotion is searched.</summary>
     public bool SearchDailymotion { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets a value indicating whether OK.ru is searched.
+    /// </summary>
+    public bool SearchOkRu { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether season/series searches skip YouTube and Dailymotion for episodes Internet Archive already has (much faster).</summary>
     public bool ArchiveOnlyWhenFound { get; set; } = true;
 
